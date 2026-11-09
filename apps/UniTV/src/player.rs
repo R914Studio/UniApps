@@ -1,0 +1,629 @@
+//! Video player: hosts an mpv process inside a native child window that is
+//! kept aligned with the player area of the egui UI.
+
+use crate::relay::{can_relay, Relay};
+use eframe::egui::Rect;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use serde_json::Value;
+use std::io::{BufRead, BufReader, Write};
+use std::os::windows::io::AsRawHandle;
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND};
+use windows_sys::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, RGN_DIFF,
+};
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, GWL_STYLE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WS_CHILD,
+    WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const SS_BLACKRECT: u32 = 0x4;
+// With --cache-on-disk the video itself goes to a file and mpv's byte limits
+// only count its in-memory packet index, so these size that index. How far
+// back you can seek is set through the limit once the index rate is known.
+const INITIAL_INDEX_BYTES: u64 = 256 * 1024 * 1024;
+const MIN_INDEX_BYTES: f64 = 4.0 * 1024.0 * 1024.0;
+const MAX_INDEX_BYTES: f64 = 1024.0 * 1024.0 * 1024.0;
+/// mpv never shrinks the cache file, so after recording this many timeshift
+/// windows on one channel the stream is reopened (only while watching live).
+const MAX_RECORDED_WINDOWS: f64 = 3.0;
+
+/// What the timeshift buffer currently holds, in stream timestamps (seconds).
+#[derive(Clone, Copy, Debug)]
+pub struct Timeline {
+    pub pos: f64,
+    /// Oldest buffered moment.
+    pub start: f64,
+    /// Newest buffered moment (live).
+    pub end: f64,
+    pub paused: bool,
+}
+
+/// How mpv ended on its own.
+pub struct Exit {
+    pub message: String,
+    /// mpv could not open the stream at all, so it didn't drop mid-playback.
+    pub never_opened: bool,
+}
+
+/// Folder holding all timeshift caches; every run uses its own subfolder.
+fn cache_root() -> PathBuf {
+    std::env::temp_dir().join("UNITV-timeshift")
+}
+
+/// Delete caches left behind by earlier runs (e.g. after a crash).
+pub fn remove_stale_caches() {
+    let Ok(entries) = std::fs::read_dir(cache_root()) else { return };
+    for entry in entries.flatten() {
+        // Folders still in use by another running copy fail to delete; that's fine.
+        let _ = std::fs::remove_dir_all(entry.path());
+    }
+}
+
+/// Windows job that kills mpv when this process ends, even by crashing or being
+/// force-closed. Windows then frees the recording, which mpv holds as a file
+/// that disappears along with its last open handle.
+struct KillOnExit(HANDLE);
+
+impl KillOnExit {
+    fn new() -> Self {
+        // SAFETY: the job is ours and `info` is a valid, fully initialised struct.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast(),
+                size_of_val(&info) as u32,
+            );
+            Self(job)
+        }
+    }
+
+    fn add(&self, child: &Child) {
+        // SAFETY: both handles are valid for the duration of the call. A null
+        // job (creation failed) just makes this fail, and mpv runs regardless.
+        unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle()) };
+    }
+}
+
+impl Drop for KillOnExit {
+    fn drop(&mut self) {
+        // SAFETY: the handle is ours and not used after this.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+pub struct Player {
+    host: HWND,
+    job: KillOnExit,
+    child: Option<Child>,
+    relay: Option<Relay>,
+    ipc_path: String,
+    bounds: Option<[i32; 4]>,
+    visible: bool,
+    cache_dir: PathBuf,
+    timeline: Arc<Mutex<Option<Timeline>>>,
+    monitor_stop: Arc<AtomicBool>,
+    /// Timeshift window in seconds (0 = off) for the current stream.
+    timeshift_secs: f64,
+    /// Shape of the video window (host size, top corner radius, holes), see `set_cutouts`.
+    cutouts: Option<(i32, i32, i32, Vec<[i32; 4]>)>,
+}
+
+impl Player {
+    pub fn attach(frame: &eframe::Frame) -> Result<Self, String> {
+        let handle = frame.window_handle().map_err(|e| e.to_string())?;
+        let RawWindowHandle::Win32(h) = handle.as_raw() else {
+            return Err("Unsupported window type".into());
+        };
+        let parent = h.hwnd.get() as HWND;
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: plain Win32 calls on a valid top-level window handle.
+        let host = unsafe {
+            let style = GetWindowLongPtrW(parent, GWL_STYLE);
+            SetWindowLongPtrW(parent, GWL_STYLE, style | WS_CLIPCHILDREN as isize);
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                WS_CHILD | WS_CLIPSIBLINGS | SS_BLACKRECT,
+                0,
+                0,
+                16,
+                9,
+                parent,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        if host.is_null() {
+            return Err("Could not create the video window".into());
+        }
+        Ok(Self {
+            host,
+            job: KillOnExit::new(),
+            child: None,
+            relay: None,
+            ipc_path: format!(r"\\.\pipe\unitv-mpv-{}", std::process::id()),
+            bounds: None,
+            visible: false,
+            cache_dir: cache_root().join(std::process::id().to_string()),
+            timeline: Arc::new(Mutex::new(None)),
+            monitor_stop: Arc::new(AtomicBool::new(false)),
+            timeshift_secs: 0.0,
+            cutouts: None,
+        })
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.child.is_some()
+    }
+
+    /// The stream dropped and is being redialled while mpv keeps its buffer.
+    pub fn stream_lost(&self) -> bool {
+        self.relay.as_ref().is_some_and(Relay::stream_lost)
+    }
+
+    /// Timeshift window of the current stream in seconds (0 when off).
+    pub fn timeshift_secs(&self) -> f64 {
+        self.timeshift_secs
+    }
+
+    pub fn timeline(&self) -> Option<Timeline> {
+        *self.timeline.lock().unwrap()
+    }
+
+    pub fn play(
+        &mut self,
+        url: &str,
+        title: &str,
+        volume: f32,
+        muted: bool,
+        timeshift_minutes: u32,
+    ) -> Result<(), String> {
+        self.stop();
+        let relay = can_relay(url).then(|| Relay::start(url).ok()).flatten();
+        let url = relay.as_ref().map_or(url.to_string(), Relay::url);
+        // The relay stays silent through outages, so mpv must wait for it (0 = no
+        // timeout; values above about 2000 are rejected and nothing plays).
+        let network_timeout = if relay.is_some() { 0 } else { 20 };
+        let log = std::env::temp_dir().join("unitv-mpv.log");
+        let mut cmd = Command::new(find_mpv());
+        cmd.arg(format!("--wid={}", self.host as isize))
+            .arg("--no-terminal")
+            .arg("--force-window=immediate")
+            .arg("--idle=no")
+            .arg("--keep-open=no")
+            .arg("--osc=no")
+            .arg("--input-cursor=no")
+            .arg("--input-vo-keyboard=no")
+            .arg("--hwdec=auto-safe")
+            .arg("--cache=yes")
+            .arg(format!("--network-timeout={network_timeout}"))
+            .arg(format!("--volume={}", volume.round()))
+            .arg(format!("--mute={}", if muted { "yes" } else { "no" }))
+            .arg(format!("--input-ipc-server={}", self.ipc_path))
+            .arg(format!("--force-media-title={title}"))
+            .arg(format!("--log-file={}", log.display()));
+        let timeshift_secs = timeshift_minutes as f64 * 60.0;
+        if timeshift_secs > 0.0 {
+            std::fs::create_dir_all(&self.cache_dir)
+                .map_err(|e| format!("Could not create the timeshift folder: {e}"))?;
+            cmd.arg("--cache-on-disk=yes")
+                .arg(format!("--demuxer-cache-dir={}", self.cache_dir.display()))
+                .arg("--demuxer-seekable-cache=yes")
+                // Otherwise the back buffer borrows unused forward space and
+                // the limit below never trims anything.
+                .arg("--demuxer-donate-buffer=no")
+                .arg(format!("--demuxer-max-back-bytes={INITIAL_INDEX_BYTES}"))
+                .arg(format!("--demuxer-max-bytes={INITIAL_INDEX_BYTES}"));
+        }
+        cmd.arg("--")
+            .arg(&url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW);
+        match cmd.spawn() {
+            Ok(child) => {
+                self.job.add(&child);
+                self.child = Some(child);
+                self.relay = relay;
+                self.timeshift_secs = timeshift_secs;
+                if timeshift_secs > 0.0 {
+                    self.monitor_stop = Arc::new(AtomicBool::new(false));
+                    let (path, url, timeline, stop) = (
+                        self.ipc_path.clone(),
+                        url,
+                        self.timeline.clone(),
+                        self.monitor_stop.clone(),
+                    );
+                    std::thread::spawn(move || {
+                        monitor(&path, &url, &timeline, &stop, timeshift_secs)
+                    });
+                }
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(
+                "mpv.exe not found. Put mpv.exe next to unitv.exe (or in an 'mpv' folder \
+                 beside it), or add it to PATH. Get it from https://mpv.io/installation/"
+                    .into(),
+            ),
+            Err(e) => Err(format!("Could not start mpv: {e}")),
+        }
+    }
+
+    pub fn stop(&mut self) {
+        self.monitor_stop.store(true, Ordering::Relaxed);
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.relay = None;
+        *self.timeline.lock().unwrap() = None;
+        self.timeshift_secs = 0.0;
+        self.delete_cache();
+        self.hide();
+    }
+
+    /// Remove the buffered video of this run from disk.
+    fn delete_cache(&self) {
+        if self.cache_dir.exists() {
+            let _ = std::fs::remove_dir_all(&self.cache_dir);
+        }
+    }
+
+    /// Reports how mpv exited, if it exited on its own.
+    pub fn poll(&mut self) -> Option<Exit> {
+        let status = self.child.as_mut()?.try_wait().ok()??;
+        self.child = None;
+        self.stop();
+        let code = status.code();
+        Some(Exit {
+            message: match code {
+                Some(0) => "Stream ended.".into(),
+                Some(2) => "Could not play this stream (offline, wrong ID, or try switching \
+                            TS/M3U8 in Settings)."
+                    .into(),
+                code => format!("Player stopped (exit code {code:?})."),
+            },
+            never_opened: code == Some(2),
+        })
+    }
+
+    pub fn set_bounds(&mut self, rect: Rect, pixels_per_point: f32) {
+        let b = [
+            (rect.min.x * pixels_per_point).round() as i32,
+            (rect.min.y * pixels_per_point).round() as i32,
+            (rect.width() * pixels_per_point).round().max(1.0) as i32,
+            (rect.height() * pixels_per_point).round().max(1.0) as i32,
+        ];
+        if self.bounds != Some(b) || !self.visible {
+            // SAFETY: `host` is a window we created and still own.
+            unsafe {
+                SetWindowPos(
+                    self.host,
+                    std::ptr::null_mut(),
+                    b[0],
+                    b[1],
+                    b[2],
+                    b[3],
+                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW,
+                );
+            }
+            self.bounds = Some(b);
+            self.visible = true;
+        }
+    }
+
+    /// Cut holes into the video window so egui widgets drawn at `holes` (in
+    /// points, like `video`) show on top of the video, and round its top
+    /// corners by `top_radius` points. No holes and no radius = plain window.
+    pub fn set_cutouts(&mut self, video: Rect, holes: &[Rect], top_radius: f32, pixels_per_point: f32) {
+        let Some([_, _, w, h]) = self.bounds else { return };
+        let radius = (top_radius * pixels_per_point).round() as i32;
+        let rects: Vec<[i32; 4]> = holes
+            .iter()
+            .map(|r| {
+                let r = r.translate(-video.min.to_vec2());
+                [
+                    (r.min.x * pixels_per_point).floor() as i32,
+                    (r.min.y * pixels_per_point).floor() as i32,
+                    (r.max.x * pixels_per_point).ceil() as i32,
+                    (r.max.y * pixels_per_point).ceil() as i32,
+                ]
+            })
+            .collect();
+        let wanted = (!rects.is_empty() || radius > 0).then_some((w, h, radius, rects));
+        if wanted == self.cutouts {
+            return;
+        }
+        // SAFETY: `host` is a window we created; the system owns the region
+        // once SetWindowRgn succeeds, the temporary hole regions are freed.
+        unsafe {
+            match &wanted {
+                None => {
+                    SetWindowRgn(self.host, std::ptr::null_mut(), 1);
+                }
+                Some((w, h, radius, rects)) => {
+                    let region = if *radius > 0 {
+                        // Runs past the bottom edge so only the top corners are round.
+                        let d = radius * 2;
+                        CreateRoundRectRgn(0, 0, w + 1, h + d, d, d)
+                    } else {
+                        CreateRectRgn(0, 0, *w, *h)
+                    };
+                    for r in rects {
+                        let hole = CreateRectRgn(r[0], r[1], r[2], r[3]);
+                        CombineRgn(region, region, hole, RGN_DIFF);
+                        DeleteObject(hole);
+                    }
+                    if SetWindowRgn(self.host, region, 1) == 0 {
+                        DeleteObject(region);
+                    }
+                }
+            }
+        }
+        self.cutouts = wanted;
+    }
+
+    pub fn hide(&mut self) {
+        if self.visible {
+            // SAFETY: `host` is a window we created and still own.
+            unsafe { ShowWindow(self.host, SW_HIDE) };
+            self.visible = false;
+        }
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        self.send(&format!(
+            r#"{{"command":["set_property","volume",{}]}}"#,
+            volume.round()
+        ));
+    }
+
+    pub fn set_muted(&self, muted: bool) {
+        self.send(&format!(r#"{{"command":["set_property","mute",{muted}]}}"#));
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.send(&format!(r#"{{"command":["set_property","pause",{paused}]}}"#));
+        if let Some(tl) = self.timeline.lock().unwrap().as_mut() {
+            tl.paused = paused;
+        }
+    }
+
+    /// Jump to an absolute stream timestamp inside the timeshift buffer.
+    pub fn seek_to(&self, t: f64) {
+        self.send(&format!(r#"{{"command":["seek",{t:.3},"absolute"]}}"#));
+        // Show the new position right away instead of waiting for the monitor.
+        if let Some(tl) = self.timeline.lock().unwrap().as_mut() {
+            tl.pos = t;
+        }
+    }
+
+    fn send(&self, json: &str) {
+        if self.child.is_none() {
+            return;
+        }
+        if let Ok(mut pipe) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&self.ipc_path)
+        {
+            let _ = pipe.write_all(json.as_bytes());
+            let _ = pipe.write_all(b"\n");
+            let _ = pipe.flush();
+        }
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.stop();
+        // Only succeeds once empty, so another running copy's cache is left alone.
+        let _ = std::fs::remove_dir(cache_root());
+        // SAFETY: `host` is a window we created and still own.
+        unsafe { DestroyWindow(self.host) };
+    }
+}
+
+/// Background thread: polls mpv over IPC for the playback position and the
+/// buffered range, keeps about `window_secs` seekable, and bounds disk use.
+fn monitor(
+    path: &str,
+    url: &str,
+    timeline: &Mutex<Option<Timeline>>,
+    stop: &AtomicBool,
+    window_secs: f64,
+) {
+    let started = Instant::now();
+    let pipe = loop {
+        if stop.load(Ordering::Relaxed) || started.elapsed() > Duration::from_secs(30) {
+            return;
+        }
+        match std::fs::OpenOptions::new().read(true).write(true).open(path) {
+            Ok(f) => break f,
+            Err(_) => std::thread::sleep(Duration::from_millis(200)),
+        }
+    };
+    let mut ipc = Ipc { reader: BufReader::new(&pipe), writer: &pipe, next_id: 1 };
+    if ipc.request(r#""disable_event","all""#).is_err() {
+        return;
+    }
+    let mut index_limit = INITIAL_INDEX_BYTES as f64;
+    let mut last_resize = Instant::now();
+    // Earliest timestamp recorded into the current cache file.
+    let mut recorded_from: Option<f64> = None;
+    while !stop.load(Ordering::Relaxed) {
+        let (Ok(pos), Ok(cache), Ok(paused)) = (
+            ipc.request(r#""get_property","time-pos""#),
+            ipc.request(r#""get_property","demuxer-cache-state""#),
+            ipc.request(r#""get_property","pause""#),
+        ) else {
+            break;
+        };
+        let ranges: Vec<(f64, f64)> = cache
+            .as_ref()
+            .and_then(|c| c.get("seekable-ranges"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|r| Some((r.get("start")?.as_f64()?, r.get("end")?.as_f64()?)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // The buffer can split into several ranges; use the one holding live.
+        let live = ranges.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((start, _)) = live {
+            recorded_from = Some(recorded_from.map_or(start, |r: f64| r.min(start)));
+        }
+        let state = match (pos.and_then(|v| v.as_f64()), live) {
+            (Some(pos), Some((start, end))) => Some(Timeline {
+                pos,
+                start: start.min(pos),
+                end: end.max(pos),
+                paused: paused.and_then(|v| v.as_bool()).unwrap_or(false),
+            }),
+            _ => None,
+        };
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        *timeline.lock().unwrap() = state;
+
+        // Size the index so it covers the timeshift window.
+        let buffered: f64 = ranges.iter().map(|r| r.1 - r.0).sum();
+        let total = cache.as_ref().and_then(|c| c.get("total-bytes")).and_then(Value::as_f64);
+        if let Some(total) = total {
+            if buffered > 60.0 && last_resize.elapsed() > Duration::from_secs(30) {
+                last_resize = Instant::now();
+                let wanted =
+                    (total / buffered * window_secs * 1.15).clamp(MIN_INDEX_BYTES, MAX_INDEX_BYTES);
+                if (wanted - index_limit).abs() > index_limit * 0.2 {
+                    index_limit = wanted;
+                    let cmd = format!(r#""set_property","demuxer-max-back-bytes","{}""#, wanted as u64);
+                    if ipc.request(&cmd).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+
+        // Start a fresh cache file once too much has been recorded, but only
+        // when the viewer is at live so nothing they're watching is lost.
+        if let (Some(tl), Some(from)) = (state, recorded_from) {
+            let at_live = tl.end - tl.pos < 5.0 && !tl.paused;
+            if at_live && tl.end - from > window_secs * MAX_RECORDED_WINDOWS {
+                let url = serde_json::to_string(url).unwrap_or_default();
+                if ipc.request(&format!(r#""loadfile",{url},"replace""#)).is_err() {
+                    return;
+                }
+                recorded_from = None;
+                index_limit = INITIAL_INDEX_BYTES as f64;
+                let cmd = format!(r#""set_property","demuxer-max-back-bytes","{INITIAL_INDEX_BYTES}""#);
+                if ipc.request(&cmd).is_err() {
+                    return;
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// Request/response connection to mpv's JSON IPC.
+struct Ipc<'a> {
+    reader: BufReader<&'a std::fs::File>,
+    writer: &'a std::fs::File,
+    next_id: u64,
+}
+
+impl Ipc<'_> {
+    /// Sends a command (its JSON array items, without brackets) and returns the
+    /// reply's `data`, or None if mpv reported an error such as "property
+    /// unavailable". Err means the pipe is gone.
+    fn request(&mut self, args: &str) -> Result<Option<Value>, ()> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let msg = format!(r#"{{"command":[{args}],"request_id":{id}}}"#) + "\n";
+        self.writer.write_all(msg.as_bytes()).map_err(|_| ())?;
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if self.reader.read_line(&mut line).map_err(|_| ())? == 0 {
+                return Err(());
+            }
+            let Ok(reply) = serde_json::from_str::<Value>(&line) else { continue };
+            if reply.get("request_id").and_then(Value::as_u64) != Some(id) {
+                continue;
+            }
+            if reply.get("error").and_then(Value::as_str) != Some("success") {
+                return Ok(None);
+            }
+            return Ok(reply.get("data").cloned());
+        }
+    }
+}
+
+fn find_mpv() -> PathBuf {
+    let mut candidates = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
+        candidates.push(dir.join("mpv.exe"));
+        candidates.push(dir.join("mpv").join("mpv.exe"));
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        candidates.push(home.join(r"scoop\apps\mpv\current\mpv.exe"));
+    }
+    for program_files in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(dir) = std::env::var_os(program_files).map(PathBuf::from) {
+            candidates.push(dir.join(r"MPV Player\mpv.exe"));
+            candidates.push(dir.join(r"mpv\mpv.exe"));
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        candidates.push(local.join(r"Programs\mpv\mpv.exe"));
+    }
+    candidates
+        .into_iter()
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from("mpv"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_the_job_kills_its_processes() {
+        let job = KillOnExit::new();
+        let mut child = Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        job.add(&child);
+        assert!(child.try_wait().unwrap().is_none());
+        let closed = Instant::now();
+        drop(job);
+        while child.try_wait().unwrap().is_none() {
+            assert!(closed.elapsed() < Duration::from_secs(3), "still running");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
