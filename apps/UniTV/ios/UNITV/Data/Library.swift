@@ -83,7 +83,7 @@ struct Settings: Codable, Equatable {
     }
 }
 
-struct Progress: Codable, Equatable {
+struct WatchProgress: Codable, Equatable {
     var pos: Double
     var dur: Double
     /// When it was last watched (Unix seconds).
@@ -107,7 +107,7 @@ struct Library: Codable, Equatable {
     var favMovies: [String] = []
     var favSeries: [String] = []
     /// By `movieKey` / `episodeKey`.
-    var progress: [String: Progress] = [:]
+    var progress: [String: WatchProgress] = [:]
     /// Series id -> the episode id watched most recently.
     var lastEpisode: [String: String] = [:]
 
@@ -124,7 +124,7 @@ struct Library: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         favMovies = try c.decodeIfPresent([String].self, forKey: .favMovies) ?? []
         favSeries = try c.decodeIfPresent([String].self, forKey: .favSeries) ?? []
-        progress = try c.decodeIfPresent([String: Progress].self, forKey: .progress) ?? [:]
+        progress = try c.decodeIfPresent([String: WatchProgress].self, forKey: .progress) ?? [:]
         lastEpisode = try c.decodeIfPresent([String: String].self, forKey: .lastEpisode) ?? [:]
     }
 
@@ -143,7 +143,7 @@ struct Library: Codable, Equatable {
     mutating func toggleFavSeries(_ id: String) { Library.toggle(&favSeries, id) }
 
     /// Movies started and not finished, most recent first.
-    func continueMovies() -> [(String, Progress)] {
+    func continueMovies() -> [(String, WatchProgress)] {
         progress.filter { $0.key.hasPrefix("m:") && $0.value.resumable }
             .map { (String($0.key.dropFirst(2)), $0.value) }
             .sorted { $0.1.at > $1.1.at }

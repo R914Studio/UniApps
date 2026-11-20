@@ -84,11 +84,11 @@ final class DataTests: XCTestCase {
     }
 
     func testProgress() {
-        let p = Progress(pos: 600, dur: 1000, at: 0, title: "x")
+        let p = WatchProgress(pos: 600, dur: 1000, at: 0, title: "x")
         XCTAssertTrue(p.resumable)
-        XCTAssertFalse(Progress(pos: 950, dur: 1000, at: 0, title: "x").resumable)
-        XCTAssertTrue(Progress(pos: 950, dur: 1000, at: 0, title: "x").finished)
-        XCTAssertFalse(Progress(pos: 30, dur: 1000, at: 0, title: "x").resumable)
+        XCTAssertFalse(WatchProgress(pos: 950, dur: 1000, at: 0, title: "x").resumable)
+        XCTAssertTrue(WatchProgress(pos: 950, dur: 1000, at: 0, title: "x").finished)
+        XCTAssertFalse(WatchProgress(pos: 30, dur: 1000, at: 0, title: "x").resumable)
     }
 
     func testSettingsReadTheWindowsFormat() throws {

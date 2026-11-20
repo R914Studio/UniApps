@@ -12,12 +12,19 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: "1"
+packages:
+  MPVKit:
+    url: https://github.com/mpvkit/MPVKit.git
+    exactVersion: 1.1.0-n9.0.2
 targets:
   UNITV:
     type: application
     platform: iOS
     sources:
       - path: UNITV
+    dependencies:
+      - package: MPVKit
+        product: MPVKit
     info:
       path: UNITV/Info.plist
       properties:

@@ -48,7 +48,9 @@ jobs:
             -project UNITV.xcodeproj -scheme UNITV \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tee build.log
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log \
+            | grep -E "error:|warning: .*/ios/UNITV|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" build.log
 
       - name: Screenshots
         run: |
@@ -65,7 +67,7 @@ jobs:
             xcrun simctl io "$udid" screenshot "screenshots/$screen.png"
           done
         env:
-          SCREENS: home
+          SCREENS: quick live guide movies series
 
       - name: Unsigned IPA for Sideloadly
         run: |
