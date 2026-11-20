@@ -19,6 +19,26 @@ struct RootView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
+        if model.demo && !ProcessInfo.processInfo.arguments.contains("-UNITVPortrait") {
+            // Screenshots on the cloud Mac (whose simulator stays upright):
+            // lay out at landscape size, drawn turned; the picture is turned back.
+            GeometryReader { geo in
+                AppScreen()
+                    .frame(width: geo.size.height, height: geo.size.width)
+                    .rotationEffect(.degrees(90))
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            }
+            .ignoresSafeArea()
+        } else {
+            AppScreen()
+        }
+    }
+}
+
+struct AppScreen: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             GeometryReader { geo in
@@ -39,17 +59,6 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: model.fullscreen)
         .sheet(isPresented: $model.showSettings) { SettingsView() }
-        .task {
-            // Screenshots on the cloud Mac are taken in landscape.
-            guard model.demo, !ProcessInfo.processInfo.arguments.contains("-UNITVPortrait") else { return }
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { error in
-                    print("rotation failed: \(error)")
-                }
-                scene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-            }
-        }
     }
 
     @ViewBuilder private var content: some View {
