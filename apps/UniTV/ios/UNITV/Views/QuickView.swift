@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 // numbered tiles. "Edit order" lets tiles be dragged, removed and added.
 // Port of the Windows app's ui/quick.rs.
 
-private let tileHeight: CGFloat = 88
-private let tileGap: CGFloat = 12
+private let tileHeight: CGFloat = 60
+private let tileGap: CGFloat = 10
 
 struct QuickView: View {
     @EnvironmentObject var model: AppModel
@@ -19,11 +19,11 @@ struct QuickView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let cols = geo.size.width > 1000 ? 8 : 5
-            let rows: CGFloat = 3
+            let cols = geo.size.width > 1000 ? 10 : 6
+            let rows: CGFloat = 2
             let gridH = rows * (tileHeight + tileGap) - tileGap
             let room = geo.size.height - 20 - 44 - 14
-            let gridShown = min(gridH, max(room - 260, tileHeight))
+            let gridShown = min(gridH, max(room - 300, tileHeight))
             let cardH = min(room - gridShown, geo.size.width * 9 / 16 + controlsHeight)
             VStack(alignment: .leading, spacing: 0) {
                 PlayerCard().frame(height: max(cardH, 200))
@@ -74,18 +74,19 @@ struct QuickTile: View {
             RoundedRectangle(cornerRadius: 12).fill(playing ? Theme.accentSoft : Theme.card)
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(dropTarget ? Theme.accent : playing ? Theme.accent : Theme.line, lineWidth: dropTarget ? 2 : 1)
-            VStack(alignment: .leading) {
-                HStack {
-                    Text("\(index + 1)").font(.system(size: 12)).foregroundStyle(playing ? Theme.accent : Theme.muted)
-                    Spacer()
-                    if playing && !editing {
-                        Image(systemName: "chart.bar.fill").font(.system(size: 12)).foregroundStyle(Theme.accent)
-                    }
-                }
+            HStack(spacing: 8) {
+                Text("\(index + 1)").font(.system(size: 11)).foregroundStyle(playing ? Theme.accent : Theme.muted)
+                    .frame(minWidth: 16, alignment: .leading)
+                Text(ch.name).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text).lineLimit(2)
+                    .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
-                Text(ch.name).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text).lineLimit(3)
+                if playing && !editing {
+                    Image(systemName: "chart.bar.fill").font(.system(size: 11)).foregroundStyle(Theme.accent)
+                }
             }
-            .padding(14)
+            .padding(.horizontal, 10)
+            .frame(maxHeight: .infinity)
+            .padding(.trailing, editing ? 30 : 0)
             if editing {
                 Button {
                     withAnimation { _ = model.settings.channels.remove(at: index) }
@@ -94,7 +95,7 @@ struct QuickTile: View {
                         .frame(width: 30, height: 30).background(Circle().fill(Theme.lineStronger))
                         .frame(width: touchSize, height: touchSize)
                 }
-                .frame(maxWidth: .infinity, alignment: .topTrailing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 .accessibilityLabel("Remove \(ch.name)")
             }
         }
