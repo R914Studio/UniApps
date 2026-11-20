@@ -214,5 +214,6 @@ final class AppModel: ObservableObject {
         default:
             break
         }
+        lastAnalyzed = input  // the text box change below must not re-analyze
     }
 }

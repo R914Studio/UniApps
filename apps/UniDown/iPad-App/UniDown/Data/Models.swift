@@ -65,7 +65,7 @@ struct PlatformInfo {
 }
 
 enum Platforms {
-    static let all: [(PlatformInfo, NSRegularExpression)] = [
+    private static let table: [(PlatformInfo, String)] = [
         (PlatformInfo(key: "tiktok", name: "TikTok", color: Theme.tiktok), #"(^|\.)tiktok\.com$"#),
         (PlatformInfo(key: "instagram", name: "Instagram", color: Theme.instagram), #"(^|\.)(instagram\.com|instagr\.am)$"#),
         (PlatformInfo(key: "facebook", name: "Facebook", color: Theme.facebook), #"(^|\.)(facebook\.com|fb\.watch|fb\.com|fb\.me)$"#),
@@ -73,7 +73,11 @@ enum Platforms {
         (PlatformInfo(key: "snapchat", name: "Snapchat", color: Theme.snapchat), #"(^|\.)snapchat\.com$"#),
         (PlatformInfo(key: "youtube", name: "YouTube", color: Theme.youtube), #"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$"#),
         (PlatformInfo(key: "pinterest", name: "Pinterest", color: Theme.pinterest), #"(^|\.)(pinterest\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})|pin\.it)$"#),
-    ].map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }
+    ]
+
+    static let all: [(PlatformInfo, NSRegularExpression)] = table.map { entry in
+        (entry.0, try! NSRegularExpression(pattern: entry.1))
+    }
 
     static let web = PlatformInfo(key: "web", name: "Website", color: Theme.accent)
 
@@ -111,7 +115,10 @@ enum LinkText {
     /// Returns the platform key ("web" for ordinary pages) or nil for an invalid URL.
     static func detect(_ text: String) -> String? {
         let candidate = extractURL(text)
-        guard let comps = URLComponents(string: candidate),
+        // Like the browser's URL parser: text with spaces or other invalid characters is not a link
+        // (iOS 17's URLComponents would otherwise percent-encode it silently).
+        guard candidate.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              let comps = URLComponents(string: candidate, encodingInvalidCharacters: false),
               let scheme = comps.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = comps.host?.lowercased(), !host.isEmpty,
               host.range(of: #"^[a-z0-9.\-\[\]:]+$"#, options: .regularExpression) != nil

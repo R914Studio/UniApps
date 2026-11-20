@@ -89,8 +89,28 @@ from app.web_media import check_request, extract_web  # noqa: E402
 _original_ytdlp_options = extractors.ytdlp_options
 
 
+class _YtdlpLogger:
+    """yt-dlp runs quiet; keep its warnings in the engine log for diagnostics."""
+
+    _log = logging.getLogger("yt-dlp")
+
+    def debug(self, msg):
+        if msg.startswith("[jsc") or "challenge" in msg.lower():
+            self._log.info(msg)
+
+    def info(self, msg):
+        self.debug(msg)
+
+    def warning(self, msg):
+        self._log.warning(msg)
+
+    def error(self, msg):
+        self._log.error(msg)
+
+
 def _ytdlp_options(extra: dict | None = None) -> dict:
     opts = _original_ytdlp_options(extra)
+    opts.setdefault("logger", _YtdlpLogger())
     opts["js_runtimes"] = {}  # don't try to spawn deno/node; JavaScriptCore is registered below
     opts.pop("ffmpeg_location", None)
     return opts

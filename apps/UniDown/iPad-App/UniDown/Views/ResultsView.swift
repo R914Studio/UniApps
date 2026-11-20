@@ -169,7 +169,7 @@ struct MediaCard: View {
                         QualityMenu(item: item)
                     }
                 }
-                .frame(minHeight: 30)
+                .frame(height: 34)
 
                 DownloadButton(state: model.state(AppModel.cardKey(item.index)),
                                idleLabel: item.isVideo ? "Save video" : "Save image",

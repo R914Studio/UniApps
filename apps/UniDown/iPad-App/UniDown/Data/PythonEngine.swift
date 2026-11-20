@@ -56,12 +56,14 @@ private let evaluateJavaScript: unidown_js_evaluator = { codePointer in
             output += parts.joined(separator: " ") + "\n"
         }
         let console = JSValue(newObjectIn: context)
-        console?.setObject(log, forKeyedSubscript: "log" as NSString)
-        console?.setObject(log, forKeyedSubscript: "info" as NSString)
+        let logObject = unsafeBitCast(log, to: AnyObject.self)
+        console?.setObject(logObject, forKeyedSubscript: "log" as NSString)
+        console?.setObject(logObject, forKeyedSubscript: "info" as NSString)
         let silent: @convention(block) () -> Void = {}
-        console?.setObject(silent, forKeyedSubscript: "warn" as NSString)
-        console?.setObject(silent, forKeyedSubscript: "error" as NSString)
-        console?.setObject(silent, forKeyedSubscript: "debug" as NSString)
+        let silentObject = unsafeBitCast(silent, to: AnyObject.self)
+        for name in ["warn", "error", "debug"] {
+            console?.setObject(silentObject, forKeyedSubscript: name as NSString)
+        }
         context.setObject(console, forKeyedSubscript: "console" as NSString)
         context.evaluateScript(code)
     }
@@ -91,7 +93,7 @@ final class PythonEngine: MediaEngine {
         let data: T?
     }
 
-    private func call<T: Decodable>(_ function: String, _ argument: String, as: T.Type) async throws -> T {
+    private func call<T: Decodable>(_ function: String, _ argument: String, as type: T.Type) async throws -> T {
         try await startup.value
         let raw = await Task.detached(priority: .userInitiated) {
             PythonRuntime.shared.call(function, argument)

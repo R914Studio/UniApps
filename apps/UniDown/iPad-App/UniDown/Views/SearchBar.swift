@@ -118,7 +118,7 @@ struct GradientButtonStyle: ButtonStyle {
     var fill: AnyShapeStyle
     var cornerRadius: CGFloat = Theme.radius
     var outlined = false
-    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isEnabled) var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
