@@ -52,6 +52,13 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }()
     private var lastPublished: [String: Double] = [:]
+    /// Automatic tries so far per download (after server errors / drops).
+    private var autoTries: [String: Int] = [:]
+    /// Paused by the user: no automatic resuming.
+    private var pausedByUser: Set<String> = []
+    /// Paused because something started playing online (one connection).
+    private var heldForPlayback: Set<String> = []
+    private let maxAutoTries = 5
 
     static var folder: URL {
         let dir = appSupportFile("Downloads")
@@ -111,7 +118,47 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     }
 
     func retry(_ id: String) {
-        if let item = item(id) { start(item) }
+        autoTries[id] = nil
+        pausedByUser.remove(id)
+        if canResume(id) { resumeTask(id) } else if let item = item(id) { start(item) }
+    }
+
+    /// Something started playing online: providers allow one connection,
+    /// so running downloads pause until it stops.
+    func holdForPlayback() {
+        for item in items where item.state == .downloading || item.state == .queued {
+            heldForPlayback.insert(item.id)
+            pauseTask(item.id)
+            update(item.id, { $0.error = "Paused while you watch (your provider allows one connection)." }, save: false)
+        }
+    }
+
+    /// Playback stopped: continue the downloads it paused.
+    func releaseAfterPlayback() {
+        let held = heldForPlayback
+        heldForPlayback = []
+        for id in held where item(id)?.state == .paused && !pausedByUser.contains(id) {
+            resumeTask(id)
+        }
+    }
+
+    /// After a server error or a dropped connection: try again by itself a
+    /// few times, waiting longer each time (509 = the provider's limit).
+    private func scheduleRetry(_ id: String, reason: String) {
+        guard !pausedByUser.contains(id), !heldForPlayback.contains(id) else { return }
+        let tries = autoTries[id, default: 0]
+        guard tries < maxAutoTries else {
+            update(id, { $0.error = "\(reason) Gave up after \(tries) tries." }, save: true)
+            return
+        }
+        autoTries[id] = tries + 1
+        let wait = 30 * (1 << tries)
+        update(id, { $0.error = "\(reason) Trying again in \(wait < 60 ? "\(wait) s" : "\(wait / 60) min")…" }, save: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(wait)) {
+            guard let item = self.item(id), item.state == .paused || item.state == .failed,
+                  !self.pausedByUser.contains(id), !self.heldForPlayback.contains(id) else { return }
+            if self.canResume(id) { self.resumeTask(id) } else { self.start(item) }
+        }
     }
 
     /// Where the "continue from here" data of a stopped download is kept.
@@ -125,6 +172,11 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
 
     /// Pauses a running download, keeping what has been downloaded.
     func pause(_ id: String) {
+        pausedByUser.insert(id)
+        pauseTask(id)
+    }
+
+    private func pauseTask(_ id: String) {
         session.getAllTasks { tasks in
             for case let task as URLSessionDownloadTask in tasks where task.taskDescription == id {
                 task.cancel { data in
@@ -141,6 +193,13 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     /// Continues a paused or dropped download from where it stopped (or
     /// starts it again if the server doesn't allow that).
     func resume(_ id: String) {
+        pausedByUser.remove(id)
+        heldForPlayback.remove(id)
+        autoTries[id] = nil
+        resumeTask(id)
+    }
+
+    private func resumeTask(_ id: String) {
         guard let item = item(id) else { return }
         let file = resumeFile(id)
         guard let data = try? Data(contentsOf: file) else {
@@ -238,10 +297,15 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         let size = (try? FileManager.default.attributesOfItem(atPath: location.path)[.size] as? Int64) ?? 0
         // Providers answer refused requests with a small error page.
         guard status == 200, size > 1_000_000 else {
+            let reason = status == 509 ? "The provider's limit was reached (509)."
+                : status != 200 ? "The server answered \(status)." : "The server sent no video."
             update(id, {
                 $0.state = .failed
-                $0.error = status != 200 ? "The server answered \(status)." : "The server sent no video. Tap to try again."
+                $0.error = reason
             }, save: true)
+            if status == 509 || status == 429 || status >= 500 {
+                DispatchQueue.main.async { self.scheduleRetry(id, reason: reason) }
+            }
             return
         }
         // The file must be moved before this method returns.
@@ -257,6 +321,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 $0.total = size
                 $0.error = ""
             }, save: true)
+            DispatchQueue.main.async {
+                self.autoTries[id] = nil
+                self.pausedByUser.remove(id)
+            }
         } catch {
             update(id, {
                 $0.state = .failed
@@ -273,13 +341,15 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         if let data = ns.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
             try? data.write(to: resumeFile(id))
             if ns.code == NSURLErrorCancelled { return }
-            // Dropped (network, app closed): can continue from here.
+            // Dropped (network, the provider's limit, app closed): continue
+            // from here, by itself after a while or with Resume.
             update(id, {
                 if $0.state != .done {
                     $0.state = .paused
-                    $0.error = "Stopped: \(error.localizedDescription) Tap Resume to continue."
+                    $0.error = "Stopped: \(error.localizedDescription)"
                 }
             }, save: true)
+            DispatchQueue.main.async { self.scheduleRetry(id, reason: "Stopped: \(error.localizedDescription)") }
             return
         }
         update(id, {
@@ -288,6 +358,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 $0.error = error.localizedDescription
             }
         }, save: true)
+        DispatchQueue.main.async { self.scheduleRetry(id, reason: error.localizedDescription) }
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {

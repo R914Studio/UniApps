@@ -358,6 +358,12 @@ final class AppModel: ObservableObject {
         reconnecting = false
         let opts = PlayOpts(volume: settings.volume, muted: settings.muted, timeshiftSecs: timeshiftSecs,
                             vod: np.media.isVod, startSecs: np.startSecs)
+        // One connection: downloads wait while something plays online.
+        if np.url.hasPrefix("/") {
+            downloads.releaseAfterPlayback()
+        } else {
+            downloads.holdForPlayback()
+        }
         player.play(np.url, title: np.title, opts: opts)
         status = "Playing \(np.title)"
         if case .episode(let series, let id) = np.media {
@@ -479,6 +485,7 @@ final class AppModel: ObservableObject {
         player.stop()
         now = nil
         playerPage = false
+        downloads.releaseAfterPlayback()
     }
 
     /// Next (1) or previous (-1) channel: in Quick Access if started there,
@@ -554,6 +561,7 @@ final class AppModel: ObservableObject {
                 playEpisode(series: next.0, next.1, fromStart: true, show: false)
             } else {
                 status = "Finished \(current.title)"
+                downloads.releaseAfterPlayback()
                 now = nil
                 playerPage = false
                 fullscreen = false

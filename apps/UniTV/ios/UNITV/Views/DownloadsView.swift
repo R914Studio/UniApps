@@ -107,7 +107,7 @@ struct DownloadRow: View {
                          : "\(item.state == .paused ? "Paused · " : "")\(Int(item.fraction * 100))% · \(formatBytes(item.received)) of \(formatBytes(item.total))")
                         .font(.system(size: 13)).foregroundStyle(item.state == .paused ? Theme.muted : Theme.accent)
                     if item.state == .paused && !item.error.isEmpty {
-                        Text(item.error).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
+                        Text(item.error).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(2)
                     }
                 case .failed:
                     Text(item.error.isEmpty ? "Download failed." : item.error)
@@ -123,6 +123,7 @@ struct DownloadRow: View {
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityLabel("Play")
+                AppButton(kind: .soft, icon: "trash") { downloads.delete(item.id) }.accessibilityLabel("Delete download")
             case .downloading, .queued:
                 AppButton(kind: .soft, icon: "pause.fill", label: "Pause") { downloads.pause(item.id) }
                 AppButton(kind: .soft, icon: "xmark") { downloads.cancel(item.id) }.accessibilityLabel("Cancel download")
@@ -131,6 +132,7 @@ struct DownloadRow: View {
                 AppButton(kind: .soft, icon: "xmark") { downloads.cancel(item.id) }.accessibilityLabel("Cancel download")
             case .failed:
                 AppButton(kind: .soft, icon: "arrow.clockwise", label: "Retry") { downloads.retry(item.id) }
+                AppButton(kind: .soft, icon: "trash") { downloads.delete(item.id) }.accessibilityLabel("Delete download")
             }
         }
         .padding(.vertical, 10)
@@ -164,6 +166,7 @@ struct DownloadRow: View {
 /// a check when it's on the iPad.
 struct DownloadButton: View {
     @EnvironmentObject var downloads: DownloadManager
+    @State private var confirmDelete = false
     let id: String
     /// Show the state as text next to the icon (movie hero).
     var wide = false
@@ -178,7 +181,7 @@ struct DownloadButton: View {
             case .queued?, .downloading?: downloads.pause(id)
             case .paused?: downloads.resume(id)
             case .failed?: downloads.retry(id)
-            case .done?: break
+            case .done?: confirmDelete = true
             }
         } label: {
             HStack(spacing: 8) {
@@ -193,6 +196,11 @@ struct DownloadButton: View {
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(label(item))
+        .confirmationDialog("Delete this download?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete download", role: .destructive) { downloads.delete(id) }
+        } message: {
+            Text("It will be removed from this iPad. You can download it again later.")
+        }
         .contextMenu {
             if let item, item.state != .done {
                 if item.state == .paused { Button { downloads.resume(id) } label: { Label("Resume", systemImage: "play.fill") } }
@@ -236,7 +244,7 @@ struct DownloadButton: View {
         case .queued?: return "Waiting…"
         case .downloading?: return "Downloading \(Int((item?.fraction ?? 0) * 100))%"
         case .paused?: return "Paused \(Int((item?.fraction ?? 0) * 100))% · Resume"
-        case .done?: return "Downloaded"
+        case .done?: return "Downloaded · Delete"
         case .failed?: return "Retry download"
         }
     }
