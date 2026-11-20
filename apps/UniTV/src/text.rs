@@ -59,7 +59,7 @@ pub fn bold(size: f32) -> egui::FontId {
     egui::FontId::new(size, egui::FontFamily::Name(BOLD.into()))
 }
 
-fn has_rtl(s: &str) -> bool {
+pub fn has_rtl(s: &str) -> bool {
     s.chars().any(|c| matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FEFC}'))
 }
 

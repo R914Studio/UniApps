@@ -41,6 +41,13 @@ pub struct Config {
     pub pip_on_top: bool,
     pub pip_place: Option<PipPlace>,
     pub channels: Vec<Channel>,
+    /// Live category ids in the order they were dragged into; the others
+    /// follow in the provider's order.
+    pub live_category_order: Vec<String>,
+    /// Widths (points) of the Live tab's categories and side panel; the
+    /// channel list takes the rest.
+    pub live_categories_width: f32,
+    pub live_panel_width: f32,
     /// Fixed slots from older versions, moved into `channels` on load.
     #[serde(rename = "slots", skip_serializing)]
     legacy_slots: Vec<Option<Channel>>,
@@ -59,6 +66,9 @@ impl Default for Config {
             pip_on_top: true,
             pip_place: None,
             channels: Vec::new(),
+            live_category_order: Vec::new(),
+            live_categories_width: crate::ui::live::CATEGORIES_WIDTH,
+            live_panel_width: crate::ui::live::PANEL_WIDTH,
             legacy_slots: Vec::new(),
         }
     }
@@ -107,17 +117,14 @@ impl Config {
         !self.server.trim().is_empty() && !self.username.trim().is_empty()
     }
 
+    pub fn creds(&self) -> crate::xtream::Creds {
+        crate::xtream::Creds::new(&self.server, &self.username, &self.password)
+    }
+
     pub fn stream_url(&self, ch: &Channel) -> String {
         if !ch.custom_url.trim().is_empty() {
             return ch.custom_url.trim().to_string();
         }
-        format!(
-            "{}/live/{}/{}/{}.{}",
-            crate::xtream::normalize_server(&self.server),
-            self.username.trim(),
-            self.password.trim(),
-            ch.stream_id.trim(),
-            self.stream_format
-        )
+        self.creds().live_url(ch.stream_id.trim(), &self.stream_format)
     }
 }

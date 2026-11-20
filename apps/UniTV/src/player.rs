@@ -40,15 +40,30 @@ const MAX_INDEX_BYTES: f64 = 1024.0 * 1024.0 * 1024.0;
 /// windows on one channel the stream is reopened (only while watching live).
 const MAX_RECORDED_WINDOWS: f64 = 3.0;
 
-/// What the timeshift buffer currently holds, in stream timestamps (seconds).
+/// Where playback is. Live: what the timeshift buffer holds, in stream
+/// timestamps. Movies and episodes: 0 to the duration.
 #[derive(Clone, Copy, Debug)]
 pub struct Timeline {
     pub pos: f64,
-    /// Oldest buffered moment.
+    /// Oldest buffered moment (0 for movies).
     pub start: f64,
-    /// Newest buffered moment (live).
+    /// Newest buffered moment (live), or the duration.
     pub end: f64,
     pub paused: bool,
+}
+
+/// How to play a stream.
+#[derive(Clone, Copy, Debug)]
+pub struct PlayOpts {
+    pub volume: f32,
+    pub muted: bool,
+    /// Live: minutes kept on disk for rewinding (0 = off).
+    pub timeshift_minutes: u32,
+    /// A movie, episode or catch-up recording: it has a length and can be
+    /// seeked anywhere, and it ends.
+    pub vod: bool,
+    /// Start this many seconds in (movies being resumed).
+    pub start_secs: f64,
 }
 
 /// How mpv ended on its own.
@@ -56,6 +71,8 @@ pub struct Exit {
     pub message: String,
     /// mpv could not open the stream at all, so it didn't drop mid-playback.
     pub never_opened: bool,
+    /// Played to the end (movies and episodes).
+    pub ended: bool,
 }
 
 /// Folder holding all timeshift caches; every run uses its own subfolder.
@@ -121,8 +138,10 @@ pub struct Player {
     monitor_stop: Arc<AtomicBool>,
     /// Timeshift window in seconds (0 = off) for the current stream.
     timeshift_secs: f64,
-    /// Shape of the video window (host size, top corner radius, holes), see `set_cutouts`.
-    cutouts: Option<(i32, i32, i32, Vec<[i32; 4]>)>,
+    /// The current stream is a movie / episode / recording.
+    vod: bool,
+    /// Shape of the video window (host size, corner radius, round bottom too, holes), see `set_cutouts`.
+    cutouts: Option<(i32, i32, i32, bool, Vec<[i32; 4]>)>,
 }
 
 impl Player {
@@ -167,6 +186,7 @@ impl Player {
             timeline: Arc::new(Mutex::new(None)),
             monitor_stop: Arc::new(AtomicBool::new(false)),
             timeshift_secs: 0.0,
+            vod: false,
             cutouts: None,
         })
     }
@@ -185,20 +205,18 @@ impl Player {
         self.timeshift_secs
     }
 
+    pub fn is_vod(&self) -> bool {
+        self.vod
+    }
+
     pub fn timeline(&self) -> Option<Timeline> {
         *self.timeline.lock().unwrap()
     }
 
-    pub fn play(
-        &mut self,
-        url: &str,
-        title: &str,
-        volume: f32,
-        muted: bool,
-        timeshift_minutes: u32,
-    ) -> Result<(), String> {
+    pub fn play(&mut self, url: &str, title: &str, opts: PlayOpts) -> Result<(), String> {
         self.stop();
-        let relay = can_relay(url).then(|| Relay::start(url).ok()).flatten();
+        let PlayOpts { volume, muted, timeshift_minutes, vod, start_secs } = opts;
+        let relay = (!vod && can_relay(url)).then(|| Relay::start(url).ok()).flatten();
         let url = relay.as_ref().map_or(url.to_string(), Relay::url);
         // The relay stays silent through outages, so mpv must wait for it (0 = no
         // timeout; values above about 2000 are rejected and nothing plays).
@@ -221,7 +239,10 @@ impl Player {
             .arg(format!("--input-ipc-server={}", self.ipc_path))
             .arg(format!("--force-media-title={title}"))
             .arg(format!("--log-file={}", log.display()));
-        let timeshift_secs = timeshift_minutes as f64 * 60.0;
+        if vod && start_secs > 1.0 {
+            cmd.arg(format!("--start={start_secs:.0}"));
+        }
+        let timeshift_secs = if vod { 0.0 } else { timeshift_minutes as f64 * 60.0 };
         if timeshift_secs > 0.0 {
             std::fs::create_dir_all(&self.cache_dir)
                 .map_err(|e| format!("Could not create the timeshift folder: {e}"))?;
@@ -246,7 +267,8 @@ impl Player {
                 self.child = Some(child);
                 self.relay = relay;
                 self.timeshift_secs = timeshift_secs;
-                if timeshift_secs > 0.0 {
+                self.vod = vod;
+                if timeshift_secs > 0.0 || vod {
                     self.monitor_stop = Arc::new(AtomicBool::new(false));
                     let (path, url, timeline, stop) = (
                         self.ipc_path.clone(),
@@ -255,7 +277,11 @@ impl Player {
                         self.monitor_stop.clone(),
                     );
                     std::thread::spawn(move || {
-                        monitor(&path, &url, &timeline, &stop, timeshift_secs)
+                        if vod {
+                            monitor_vod(&path, &timeline, &stop)
+                        } else {
+                            monitor(&path, &url, &timeline, &stop, timeshift_secs)
+                        }
                     });
                 }
                 Ok(())
@@ -278,6 +304,7 @@ impl Player {
         self.relay = None;
         *self.timeline.lock().unwrap() = None;
         self.timeshift_secs = 0.0;
+        self.vod = false;
         self.delete_cache();
         self.hide();
     }
@@ -304,6 +331,7 @@ impl Player {
                 code => format!("Player stopped (exit code {code:?})."),
             },
             never_opened: code == Some(2),
+            ended: code == Some(0),
         })
     }
 
@@ -333,11 +361,12 @@ impl Player {
     }
 
     /// Cut holes into the video window so egui widgets drawn at `holes` (in
-    /// points, like `video`) show on top of the video, and round its top
-    /// corners by `top_radius` points. No holes and no radius = plain window.
-    pub fn set_cutouts(&mut self, video: Rect, holes: &[Rect], top_radius: f32, pixels_per_point: f32) {
+    /// points, like `video`) show on top of the video, and round its corners
+    /// by `radius` points: only the top ones, or all with `round_bottom`.
+    /// No holes and no radius = plain window.
+    pub fn set_cutouts(&mut self, video: Rect, holes: &[Rect], radius: f32, round_bottom: bool, pixels_per_point: f32) {
         let Some([_, _, w, h]) = self.bounds else { return };
-        let radius = (top_radius * pixels_per_point).round() as i32;
+        let radius = (radius * pixels_per_point).round() as i32;
         let rects: Vec<[i32; 4]> = holes
             .iter()
             .map(|r| {
@@ -350,7 +379,7 @@ impl Player {
                 ]
             })
             .collect();
-        let wanted = (!rects.is_empty() || radius > 0).then_some((w, h, radius, rects));
+        let wanted = (!rects.is_empty() || radius > 0).then_some((w, h, radius, round_bottom, rects));
         if wanted == self.cutouts {
             return;
         }
@@ -361,11 +390,12 @@ impl Player {
                 None => {
                     SetWindowRgn(self.host, std::ptr::null_mut(), 1);
                 }
-                Some((w, h, radius, rects)) => {
+                Some((w, h, radius, round_bottom, rects)) => {
                     let region = if *radius > 0 {
-                        // Runs past the bottom edge so only the top corners are round.
                         let d = radius * 2;
-                        CreateRoundRectRgn(0, 0, w + 1, h + d, d, d)
+                        // Otherwise it runs past the bottom edge so only the top corners are round.
+                        let bottom = if *round_bottom { h + 1 } else { h + d };
+                        CreateRoundRectRgn(0, 0, w + 1, bottom, d, d)
                     } else {
                         CreateRectRgn(0, 0, *w, *h)
                     };
@@ -409,7 +439,8 @@ impl Player {
         }
     }
 
-    /// Jump to an absolute stream timestamp inside the timeshift buffer.
+    /// Jump to an absolute stream timestamp (inside the timeshift buffer, or
+    /// seconds into a movie).
     pub fn seek_to(&self, t: f64) {
         self.send(&format!(r#"{{"command":["seek",{t:.3},"absolute"]}}"#));
         // Show the new position right away instead of waiting for the monitor.
@@ -453,16 +484,7 @@ fn monitor(
     stop: &AtomicBool,
     window_secs: f64,
 ) {
-    let started = Instant::now();
-    let pipe = loop {
-        if stop.load(Ordering::Relaxed) || started.elapsed() > Duration::from_secs(30) {
-            return;
-        }
-        match std::fs::OpenOptions::new().read(true).write(true).open(path) {
-            Ok(f) => break f,
-            Err(_) => std::thread::sleep(Duration::from_millis(200)),
-        }
-    };
+    let Some(pipe) = connect(path, stop) else { return };
     let mut ipc = Ipc { reader: BufReader::new(&pipe), writer: &pipe, next_id: 1 };
     if ipc.request(r#""disable_event","all""#).is_err() {
         return;
@@ -547,6 +569,52 @@ fn monitor(
     }
 }
 
+/// Opens mpv's IPC pipe, waiting for mpv to create it.
+fn connect(path: &str, stop: &AtomicBool) -> Option<std::fs::File> {
+    let started = Instant::now();
+    loop {
+        if stop.load(Ordering::Relaxed) || started.elapsed() > Duration::from_secs(30) {
+            return None;
+        }
+        match std::fs::OpenOptions::new().read(true).write(true).open(path) {
+            Ok(f) => return Some(f),
+            Err(_) => std::thread::sleep(Duration::from_millis(200)),
+        }
+    }
+}
+
+/// Background thread for movies: polls the position and the duration.
+fn monitor_vod(path: &str, timeline: &Mutex<Option<Timeline>>, stop: &AtomicBool) {
+    let Some(pipe) = connect(path, stop) else { return };
+    let mut ipc = Ipc { reader: BufReader::new(&pipe), writer: &pipe, next_id: 1 };
+    if ipc.request(r#""disable_event","all""#).is_err() {
+        return;
+    }
+    while !stop.load(Ordering::Relaxed) {
+        let (Ok(pos), Ok(duration), Ok(paused)) = (
+            ipc.request(r#""get_property","time-pos""#),
+            ipc.request(r#""get_property","duration""#),
+            ipc.request(r#""get_property","pause""#),
+        ) else {
+            break;
+        };
+        let state = match (pos.and_then(|v| v.as_f64()), duration.and_then(|v| v.as_f64())) {
+            (Some(pos), Some(end)) if end > 0.0 => Some(Timeline {
+                pos: pos.clamp(0.0, end),
+                start: 0.0,
+                end,
+                paused: paused.and_then(|v| v.as_bool()).unwrap_or(false),
+            }),
+            _ => None,
+        };
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        *timeline.lock().unwrap() = state;
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 /// Request/response connection to mpv's JSON IPC.
 struct Ipc<'a> {
     reader: BufReader<&'a std::fs::File>,
@@ -608,6 +676,47 @@ fn find_mpv() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Needs mpv installed: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn vod_monitor_reads_position_and_length() {
+        let pipe = format!(r"\\.\pipe\unitv-test-{}", std::process::id());
+        // A 60 second file, like a movie (a generated stream has no known length).
+        let file = std::env::temp_dir().join("unitv-test-60s.mkv");
+        if !file.is_file() {
+            let status = Command::new(find_mpv())
+                .args(["--no-terminal", "--ovc=mpeg4", "--of=matroska"])
+                .arg(format!("--o={}", file.display()))
+                .arg("av://lavfi:testsrc=duration=60:size=160x120:rate=10")
+                .status()
+                .expect("mpv");
+            assert!(status.success() && file.is_file(), "could not make the test file");
+        }
+        let mut child = Command::new(find_mpv())
+            .args(["--no-terminal", "--vo=null", "--ao=null", "--idle=no", "--start=20"])
+            .arg(format!("--input-ipc-server={pipe}"))
+            .arg(&file)
+            .spawn()
+            .expect("mpv");
+        let timeline = Arc::new(Mutex::new(None));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (p, t, s) = (pipe.clone(), timeline.clone(), stop.clone());
+        let worker = std::thread::spawn(move || monitor_vod(&p, &t, &s));
+        let started = Instant::now();
+        let tl = loop {
+            if let Some(tl) = *timeline.lock().unwrap() {
+                break tl;
+            }
+            assert!(started.elapsed() < Duration::from_secs(15), "no position from mpv");
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!((tl.end - 60.0).abs() < 1.0, "length {}", tl.end);
+        assert!(tl.pos >= 19.0, "started at {}", tl.pos);
+        stop.store(true, Ordering::Relaxed);
+        worker.join().unwrap();
+        let _ = child.kill();
+    }
 
     #[test]
     fn closing_the_job_kills_its_processes() {

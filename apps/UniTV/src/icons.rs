@@ -28,6 +28,32 @@ pub enum Icon {
     Plus,
     /// Three bars of an equalizer: "playing".
     Bars,
+    /// Five-pointed star outline (not a favourite).
+    Star,
+    /// Filled star (a favourite).
+    StarFilled,
+    /// A dot with radio waves either side: the Live tab.
+    Broadcast,
+    /// A film strip: the Movies tab.
+    Film,
+    /// Stacked screens: the Series tab.
+    Stack,
+    /// Arrow pointing left: back.
+    ArrowLeft,
+    /// A grid of programme blocks: the TV guide.
+    Guide,
+    /// Rows: the channel list.
+    List,
+    /// Clock with a turning-back arrow: catch-up.
+    Catchup,
+    /// Play to the end then a bar: next episode.
+    Next,
+    /// A bar then play backwards: previous episode.
+    Previous,
+    /// Six dots: drag to reorder.
+    Grip,
+    /// Arrows up and down: sort.
+    Sort,
 }
 
 /// A frameless button showing `icon`; highlights on hover like other buttons.
@@ -186,6 +212,93 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             for (x, top) in [(-6.5, -1.5), (-1.5, -6.5), (3.5, 0.5)] {
                 painter.rect_filled(Rect::from_min_max(p(x, top), p(x + 3.0, 7.0)), 1.0 * s, color);
             }
+        }
+        Icon::Star | Icon::StarFilled => {
+            let points: Vec<Pos2> = (0..10)
+                .map(|i| {
+                    let r = if i % 2 == 0 { 7.5 } else { 3.2 };
+                    let a = (-90.0 + 36.0 * i as f32).to_radians();
+                    p(r * a.cos(), r * a.sin() + 0.6)
+                })
+                .collect();
+            if let Icon::StarFilled = icon {
+                // Not convex, so a fan of triangles from the centre.
+                let centre = p(0.0, 0.6);
+                for i in 0..10 {
+                    painter.add(Shape::convex_polygon(vec![centre, points[i], points[(i + 1) % 10]], color, Stroke::NONE));
+                }
+            } else {
+                painter.add(Shape::closed_line(points, thin));
+            }
+        }
+        Icon::Broadcast => {
+            painter.circle_filled(p(0.0, 0.0), 1.8 * s, color);
+            for (radius, side) in [(4.0, 1.0), (7.0, 1.0), (4.0, -1.0), (7.0, -1.0)] {
+                let (from, to) = if side > 0.0 { (-45.0, 45.0) } else { (135.0, 225.0) };
+                painter.add(Shape::line(arc_deg(p(0.0, 0.0), radius * s, from, to), thin));
+            }
+        }
+        Icon::Film => {
+            let outer = Rect::from_min_max(p(-6.5, -6.5), p(6.5, 6.5));
+            painter.rect_stroke(outer, 1.5 * s, thin, StrokeKind::Inside);
+            for x in [-3.5, 3.5] {
+                painter.line_segment([p(x, -6.5), p(x, 6.5)], thin);
+            }
+            for y in [-2.5, 2.5] {
+                painter.line_segment([p(-6.5, y), p(-3.5, y)], thin);
+                painter.line_segment([p(3.5, y), p(6.5, y)], thin);
+            }
+        }
+        Icon::Stack => {
+            let screen = Rect::from_min_max(p(-7.0, -2.5), p(7.0, 6.5));
+            painter.rect_stroke(screen, 1.5 * s, thin, StrokeKind::Inside);
+            painter.line_segment([p(-5.0, -5.0), p(5.0, -5.0)], thin);
+            painter.line_segment([p(-3.0, -7.5), p(3.0, -7.5)], thin);
+        }
+        Icon::ArrowLeft => {
+            painter.line_segment([p(-6.5, 0.0), p(6.5, 0.0)], thin);
+            painter.add(Shape::line(vec![p(-1.0, -5.5), p(-6.5, 0.0), p(-1.0, 5.5)], thin));
+        }
+        Icon::Guide => {
+            let outer = Rect::from_min_max(p(-7.0, -6.0), p(7.0, 6.0));
+            painter.rect_stroke(outer, 1.5 * s, thin, StrokeKind::Inside);
+            painter.line_segment([p(-7.0, -2.0), p(7.0, -2.0)], thin);
+            painter.line_segment([p(-7.0, 2.0), p(7.0, 2.0)], thin);
+            painter.line_segment([p(-2.0, -6.0), p(-2.0, -2.0)], thin);
+            painter.line_segment([p(2.5, -2.0), p(2.5, 2.0)], thin);
+            painter.line_segment([p(-0.5, 2.0), p(-0.5, 6.0)], thin);
+        }
+        Icon::List => {
+            for y in [-5.0, 0.0, 5.0] {
+                painter.circle_filled(p(-6.0, y), 1.2 * s, color);
+                painter.line_segment([p(-3.0, y), p(7.0, y)], thin);
+            }
+        }
+        Icon::Catchup => {
+            painter.add(Shape::line(arc_deg(p(0.5, 0.5), 6.5 * s, -150.0, 160.0), thin));
+            painter.add(Shape::line(vec![p(-6.5, -6.5), p(-5.2, -2.8), p(-1.5, -3.8)], thin));
+            painter.add(Shape::line(vec![p(0.5, -3.0), p(0.5, 0.5), p(3.0, 2.5)], thin));
+        }
+        Icon::Next => {
+            painter.add(Shape::convex_polygon(vec![p(-6.0, -6.0), p(3.0, 0.0), p(-6.0, 6.0)], color, Stroke::NONE));
+            painter.rect_filled(Rect::from_min_max(p(4.0, -6.0), p(6.5, 6.0)), 1.0, color);
+        }
+        Icon::Previous => {
+            painter.add(Shape::convex_polygon(vec![p(6.0, -6.0), p(6.0, 6.0), p(-3.0, 0.0)], color, Stroke::NONE));
+            painter.rect_filled(Rect::from_min_max(p(-6.5, -6.0), p(-4.0, 6.0)), 1.0, color);
+        }
+        Icon::Grip => {
+            for x in [-2.5, 2.5] {
+                for y in [-5.0, 0.0, 5.0] {
+                    painter.circle_filled(p(x, y), 1.4 * s, color);
+                }
+            }
+        }
+        Icon::Sort => {
+            painter.add(Shape::line(vec![p(-6.0, -2.5), p(-3.0, -6.0), p(0.0, -2.5)], thin));
+            painter.line_segment([p(-3.0, -6.0), p(-3.0, 6.0)], thin);
+            painter.add(Shape::line(vec![p(0.5, 2.5), p(3.5, 6.0), p(6.5, 2.5)], thin));
+            painter.line_segment([p(3.5, -6.0), p(3.5, 6.0)], thin);
         }
     }
 }
