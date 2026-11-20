@@ -162,6 +162,10 @@ struct ControlRow: View {
             StepButtons()
             Spacer(minLength: 8)
             VolumeControls(sliderWidth: 140)
+            if player.canPiP {
+                AppButton(kind: .ghost, icon: "pip.enter", enabled: player.isPlaying) { player.startPiP() }
+                    .accessibilityLabel("Picture in picture")
+            }
             // In full screen the same button leaves it (there's no F11 on a touch screen).
             AppButton(kind: .ghost, icon: model.fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                       enabled: player.isPlaying || model.fullscreen) {

@@ -353,6 +353,11 @@ final class AppModel: ObservableObject {
     var isPlaying: Bool { player.isPlaying }
 
     func play(_ np: NowPlaying) {
+        var np = np
+        // Screenshots: everything plays the bundled test video.
+        if demo, let file = Bundle.main.path(forResource: "demo-video", ofType: "mp4") {
+            np.url = file
+        }
         noteProgress(save: true)
         reconnectTask?.cancel()
         reconnecting = false
@@ -601,6 +606,26 @@ final class AppModel: ObservableObject {
         case "downloads":
             tab = .downloads
             downloads.setDemo(DemoData.downloads(catalog!))
+        // Playing, to check the video's size and place everywhere.
+        case "quick-play":
+            playChannel(6)
+        case "live-play":
+            tab = .live
+            liveSelected = catalog!.live[6].id
+            playLive(catalog!.live[6].id, preview: true)
+        case "full-play":
+            playChannel(6)
+            fullscreen = true
+        case "movies-play":
+            tab = .movies
+            playMovie(catalog!.movies[1].id, show: false)
+        case "series-play":
+            let s = catalog!.series[0]
+            let info = DemoData.seriesInfo()
+            tab = .series
+            seriesSelected = s.id
+            seriesInfo[s.id] = info
+            playEpisode(series: s.id, info.first()!, show: false)
         default: break
         }
     }

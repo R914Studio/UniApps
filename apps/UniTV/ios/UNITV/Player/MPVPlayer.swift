@@ -1,4 +1,7 @@
+import Accelerate
 import AVFoundation
+import AVKit
+import CoreMedia
 import Libmpv
 import SwiftUI
 import UIKit
@@ -40,44 +43,172 @@ enum PlayerExit {
     case dropped
 }
 
-/// A Metal layer that ignores the 1x1 size MoltenVK sometimes asks for.
-final class MetalLayer: CAMetalLayer {
-    override var drawableSize: CGSize {
-        get { super.drawableSize }
-        set {
-            if newValue.width > 1 && newValue.height > 1 {
-                super.drawableSize = newValue
-            }
-        }
-    }
-}
-
-/// The view mpv draws into, its own layer being the Metal layer.
-///
-/// mpv on iPad doesn't notice when its layer changes size (it keeps
-/// drawing at the first size: a small picture in a corner, or shifted).
-/// So the view never changes size: it is a square as big as the screen's
-/// longer side, mpv draws the picture in it with black bars, and each place
-/// showing the video scales the whole view to fit (see `SurfaceHost`).
+/// The view the video is shown in: Apple's sample buffer layer, fed with
+/// the frames mpv draws (see `FrameRenderer`). Being Apple's layer, it
+/// scales with its view and can go into picture-in-picture.
 final class MPVView: UIView {
-    override class var layerClass: AnyClass { MetalLayer.self }
-    var metalLayer: MetalLayer { layer as! MetalLayer }
+    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+    var displayLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
 
-    /// Side of the square, in points.
-    static let side: CGFloat = max(UIScreen.main.bounds.width, UIScreen.main.bounds.height)
-
-    init() {
-        super.init(frame: CGRect(x: 0, y: 0, width: Self.side, height: Self.side))
+    override init(frame: CGRect) {
+        super.init(frame: frame)
         backgroundColor = .black
-        let scale = UIScreen.main.nativeScale
-        metalLayer.contentsScale = scale
-        metalLayer.framebufferOnly = true
-        metalLayer.backgroundColor = UIColor.black.cgColor
-        metalLayer.drawableSize = CGSize(width: Self.side * scale, height: Self.side * scale)
+        displayLayer.videoGravity = .resizeAspect
         isUserInteractionEnabled = false
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+}
+
+/// Draws mpv's frames on the CPU (mpv's software renderer, so it also
+/// works in the background for picture-in-picture) into pixel buffers and
+/// hands them to the display layer.
+final class FrameRenderer {
+    private let queue = DispatchQueue(label: "unitv.render", qos: .userInteractive)
+    private var ctx: OpaquePointer?
+    private let layer: AVSampleBufferDisplayLayer
+    private var pool: CVPixelBufferPool?
+    private var poolSize = (0, 0)
+    private var format: CMVideoFormatDescription?
+    private let lock = NSLock()
+    private var videoSize = (0, 0)
+    /// Frames wider than this are drawn smaller (the layer scales them).
+    private let maxWidth = 1920
+
+    init?(mpv: OpaquePointer, layer: AVSampleBufferDisplayLayer) {
+        self.layer = layer
+        let api = strdup("sw")
+        defer { free(api) }
+        var params = [mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE, data: UnsafeMutableRawPointer(api)), mpv_render_param()]
+        guard mpv_render_context_create(&ctx, mpv, &params) >= 0, let ctx else { return nil }
+        mpv_render_context_set_update_callback(ctx, { me in
+            guard let me else { return }
+            let r = Unmanaged<FrameRenderer>.fromOpaque(me).takeUnretainedValue()
+            r.queue.async { r.render() }
+        }, Unmanaged.passUnretained(self).toOpaque())
+    }
+
+    /// The video's display size, from mpv's dwidth / dheight.
+    func setVideoSize(_ w: Int, _ h: Int) {
+        lock.lock()
+        videoSize = (w, h)
+        lock.unlock()
+    }
+
+    func clear() {
+        DispatchQueue.main.async { self.layer.flushAndRemoveImage() }
+    }
+
+    private func render() {
+        guard let ctx else { return }
+        let flags = mpv_render_context_update(ctx)
+        guard flags & 1 != 0 else { return }
+        lock.lock()
+        var (w, h) = videoSize
+        lock.unlock()
+        if w <= 0 || h <= 0 { (w, h) = (1280, 720) }
+        if w > maxWidth {
+            h = h * maxWidth / w
+            w = maxWidth
+        }
+        w -= w % 2
+        h -= h % 2
+        guard let buffer = pixelBuffer(w, h) else { return }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else {
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            return
+        }
+        var stride = CVPixelBufferGetBytesPerRow(buffer)
+        var size: [Int32] = [Int32(w), Int32(h)]
+        let fmt = strdup("bgr0")
+        size.withUnsafeMutableBufferPointer { sizePtr in
+            withUnsafeMutablePointer(to: &stride) { stridePtr in
+                var params = [
+                    mpv_render_param(type: MPV_RENDER_PARAM_SW_SIZE, data: UnsafeMutableRawPointer(sizePtr.baseAddress!)),
+                    mpv_render_param(type: MPV_RENDER_PARAM_SW_FORMAT, data: UnsafeMutableRawPointer(fmt)),
+                    mpv_render_param(type: MPV_RENDER_PARAM_SW_STRIDE, data: UnsafeMutableRawPointer(stridePtr)),
+                    mpv_render_param(type: MPV_RENDER_PARAM_SW_POINTER, data: base),
+                    mpv_render_param(),
+                ]
+                _ = mpv_render_context_render(ctx, &params)
+            }
+        }
+        free(fmt)
+        // mpv leaves the fourth byte at 0; make the picture opaque.
+        var image = vImage_Buffer(data: base, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: stride)
+        vImageOverwriteChannelsWithScalar_ARGB8888(255, &image, &image, 0x1, vImage_Flags(kvImageNoFlags))
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        enqueue(buffer)
+    }
+
+    private func pixelBuffer(_ w: Int, _ h: Int) -> CVPixelBuffer? {
+        if pool == nil || poolSize != (w, h) {
+            let attrs: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: w,
+                kCVPixelBufferHeightKey as String: h,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+            ]
+            pool = nil
+            CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &pool)
+            poolSize = (w, h)
+            format = nil
+        }
+        guard let pool else { return nil }
+        var buffer: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
+        return buffer
+    }
+
+    private func enqueue(_ buffer: CVPixelBuffer) {
+        if format == nil || !CMVideoFormatDescriptionMatchesImageBuffer(format!, imageBuffer: buffer) {
+            CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer, formatDescriptionOut: &format)
+        }
+        guard let format else { return }
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+                                        decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: buffer, formatDescription: format,
+                                                 sampleTiming: &timing, sampleBufferOut: &sample)
+        guard let sample else { return }
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true) as? [NSMutableDictionary],
+           let first = attachments.first {
+            first[kCMSampleAttachmentKey_DisplayImmediately] = true
+        }
+        if layer.status == .failed { layer.flush() }
+        layer.enqueue(sample)
+    }
+}
+
+/// Picture-in-picture: play / pause and skipping from the PiP window.
+final class PiPDelegate: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureInPictureControllerDelegate {
+    weak var player: MPVPlayer?
+
+    func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying playing: Bool) {
+        MainActor.assumeIsolated { player?.setPaused(!playing) }
+    }
+
+    func pictureInPictureControllerTimeRangeForPlayback(_ c: AVPictureInPictureController) -> CMTimeRange {
+        CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
+    }
+
+    func pictureInPictureControllerIsPlaybackPaused(_ c: AVPictureInPictureController) -> Bool {
+        MainActor.assumeIsolated { player?.timeline?.paused ?? false }
+    }
+
+    func pictureInPictureController(_ c: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
+
+    func pictureInPictureController(_ c: AVPictureInPictureController, skipByInterval skipInterval: CMTime,
+                                    completion completionHandler: @escaping () -> Void) {
+        MainActor.assumeIsolated { player?.skip(skipInterval.seconds) }
+        completionHandler()
+    }
+
+    func pictureInPictureController(_ c: AVPictureInPictureController,
+                                    restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
+        completionHandler(true)
+    }
 }
 
 @MainActor
@@ -90,8 +221,13 @@ final class MPVPlayer: ObservableObject {
     @Published private(set) var buffering = false
     var onExit: ((PlayerExit) -> Void)?
 
-    let view = MPVView()
+    let view = MPVView(frame: CGRect(x: 0, y: 0, width: 16, height: 9))
     private var mpv: OpaquePointer?
+    private var renderer: FrameRenderer?
+    private var pip: AVPictureInPictureController?
+    private let pipDelegate = PiPDelegate()
+    private var videoWidth = 0
+    private var videoHeight = 0
     private var timeshiftSecs = 0.0
     /// First timestamp of the current live stream (start of the buffer).
     private var firstPos: Double?
@@ -110,12 +246,10 @@ final class MPVPlayer: ObservableObject {
     private func setUp() {
         guard let mpv = mpv_create() else { return }
         self.mpv = mpv
-        var layer = view.metalLayer
-        mpv_set_option(mpv, "wid", MPV_FORMAT_INT64, &layer)
-        mpv_set_option_string(mpv, "vo", "gpu-next")
-        mpv_set_option_string(mpv, "gpu-api", "vulkan")
-        mpv_set_option_string(mpv, "gpu-context", "moltenvk")
-        mpv_set_option_string(mpv, "hwdec", "videotoolbox")
+        // mpv decodes (with the hardware decoder) and draws frames for us;
+        // they are shown by Apple's layer (see FrameRenderer).
+        mpv_set_option_string(mpv, "vo", "libmpv")
+        mpv_set_option_string(mpv, "hwdec", "videotoolbox-copy")
         mpv_set_option_string(mpv, "keep-open", "no")
         mpv_set_option_string(mpv, "idle", "yes")
         mpv_set_option_string(mpv, "cache", "yes")
@@ -126,10 +260,22 @@ final class MPVPlayer: ObservableObject {
         mpv_set_option_string(mpv, "subs-fallback", "yes")
         mpv_request_log_messages(mpv, "no")
         guard mpv_initialize(mpv) >= 0 else { return }
+        renderer = FrameRenderer(mpv: mpv, layer: view.displayLayer)
         for (name, format) in [("time-pos", MPV_FORMAT_DOUBLE), ("duration", MPV_FORMAT_DOUBLE),
                                ("demuxer-cache-time", MPV_FORMAT_DOUBLE), ("pause", MPV_FORMAT_FLAG),
-                               ("paused-for-cache", MPV_FORMAT_FLAG)] {
+                               ("paused-for-cache", MPV_FORMAT_FLAG), ("dwidth", MPV_FORMAT_INT64),
+                               ("dheight", MPV_FORMAT_INT64)] {
             mpv_observe_property(mpv, 0, name, format)
+        }
+        // Picture-in-picture, also by itself when leaving the app while playing.
+        if AVPictureInPictureController.isPictureInPictureSupported() {
+            pipDelegate.player = self
+            let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: view.displayLayer,
+                                                                    playbackDelegate: pipDelegate)
+            let controller = AVPictureInPictureController(contentSource: source)
+            controller.delegate = pipDelegate
+            controller.canStartPictureInPictureAutomaticallyFromInline = true
+            pip = controller
         }
         let me = Unmanaged.passUnretained(self).toOpaque()
         mpv_set_wakeup_callback(mpv, { ctx in
@@ -169,8 +315,22 @@ final class MPVPlayer: ObservableObject {
         isPlaying = true
     }
 
+    var canPiP: Bool { pip != nil }
+
+    func startPiP() {
+        pip?.startPictureInPicture()
+    }
+
+    /// Seconds forward (or back, negative) from where playback is.
+    func skip(_ secs: Double) {
+        guard let tl = timeline else { return }
+        let last = isVod ? tl.end - 2 : tl.end - 1
+        seek(to: min(max(tl.pos + secs, tl.start), max(last, tl.start)))
+    }
+
     func stop() {
         command("stop", [])
+        renderer?.clear()
         isPlaying = false
         timeline = nil
         buffering = false
@@ -232,8 +392,16 @@ final class MPVPlayer: ObservableObject {
                     }
                 } else if prop.format == MPV_FORMAT_FLAG, let p = prop.data {
                     let v = p.assumingMemoryBound(to: Int32.self).pointee != 0
-                    if name == "pause" { paused = v }
+                    if name == "pause" {
+                        paused = v
+                        pip?.invalidatePlaybackState()
+                    }
                     if name == "paused-for-cache" { buffering = v }
+                } else if prop.format == MPV_FORMAT_INT64, let p = prop.data {
+                    let v = Int(p.assumingMemoryBound(to: Int64.self).pointee)
+                    if name == "dwidth" { videoWidth = v }
+                    if name == "dheight" { videoHeight = v }
+                    renderer?.setVideoSize(videoWidth, videoHeight)
                 } else if name == "time-pos" {
                     pos = nil
                 }
@@ -308,18 +476,13 @@ struct PlayerSurface: UIViewRepresentable {
     }
 }
 
-/// Shows the fixed-size video view scaled to fit: a 16:9 picture fills
-/// the box as far as it can without being cut or stretched (wider boxes
-/// get bars at the sides, taller ones above and below).
+/// Keeps the video view exactly as big as itself (the layer keeps the
+/// picture's shape inside).
 final class SurfaceHost: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
-        let side = MPVView.side
-        let scale = min(bounds.width / side, bounds.height / (side * 9 / 16))
-        for sub in subviews {
-            sub.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-            sub.center = CGPoint(x: bounds.midX, y: bounds.midY)
-            sub.transform = CGAffineTransform(scaleX: scale, y: scale)
+        for sub in subviews where sub.frame != bounds {
+            sub.frame = bounds
         }
     }
 }
