@@ -48,8 +48,7 @@ jobs:
             -project UNITV.xcodeproj -scheme UNITV \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            | tee build.log | xcpretty || (grep -E "error:|failed|FAILED" -A3 build.log | head -200; exit 1)
+            CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tee build.log
 
       - name: Screenshots
         run: |
@@ -75,8 +74,7 @@ jobs:
             -project UNITV.xcodeproj -scheme UNITV \
             -configuration Release -sdk iphoneos \
             -derivedDataPath build-device \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            | tee device.log | xcpretty || (grep -E "error:" -A3 device.log | head -100; exit 1)
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet 2>&1 | tee device.log
           mkdir -p Payload
           cp -R build-device/Build/Products/Release-iphoneos/UNITV.app Payload/
           zip -qr UNITV.ipa Payload
