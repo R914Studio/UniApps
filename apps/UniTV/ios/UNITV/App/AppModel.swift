@@ -383,25 +383,25 @@ final class AppModel: ObservableObject {
     }
 
     /// Watch channel `id` in the big player.
-    func watchLive(_ id: String) {
+    func watchLive(_ id: String, show: Bool = true) {
         liveSelected = id
         if now?.media == .live(id) && isPlaying {
             now?.preview = false
         } else {
             playLive(id, preview: false)
         }
-        playerPage = true
+        if show { fullscreen = true }
     }
 
-    func playCatchup(_ id: String, _ prog: Programme) {
+    func playCatchup(_ id: String, _ prog: Programme, show: Bool = true) {
         guard let s = catalog?.live(id) else { return }
         play(NowPlaying(media: .catchup(id), title: prog.title,
                         subtitle: "\(s.title) · \(dayLabel(prog.start)) \(clock(prog.start))",
                         url: creds.catchupURL(id, start: prog.startServer, minutes: prog.minutes), image: s.icon))
-        playerPage = true
+        if show { fullscreen = true }
     }
 
-    func playMovie(_ id: String, fromStart: Bool = false) {
+    func playMovie(_ id: String, fromStart: Bool = false, show: Bool = true) {
         guard let cat = catalog, let m = cat.movie(id) else { return }
         let info = vodInfo[id]
         var start = 0.0
@@ -411,28 +411,28 @@ final class AppModel: ObservableObject {
         play(NowPlaying(media: .movie(id), title: m.title,
                         subtitle: [m.year, cat.movieCategory(m.categoryID)].filter { !$0.isEmpty }.joined(separator: " · "),
                         url: downloads.localURL(movieKey(id))?.path ?? creds.movieURL(id, ext: ext), image: image, startSecs: start))
-        playerPage = true
+        if show { fullscreen = true }
     }
 
-    func playEpisode(series: String, _ ep: Episode, fromStart: Bool = false) {
+    func playEpisode(series: String, _ ep: Episode, fromStart: Bool = false, show: Bool = true) {
         guard let s = catalog?.series(series) else { return }
         var start = 0.0
         if !fromStart, let p = library.progress[episodeKey(ep.id)], p.resumable { start = p.pos - 5 }
         play(NowPlaying(media: .episode(series: series, id: ep.id), title: "\(s.title) · S\(ep.season) E\(ep.num)",
                         subtitle: ep.title, url: downloads.localURL(episodeKey(ep.id))?.path ?? creds.episodeURL(ep.id, ext: ep.ext),
                         image: s.backdrop.isEmpty ? s.cover : s.backdrop, startSecs: start))
-        playerPage = true
+        if show { fullscreen = true }
     }
 
     /// Plays a download from the iPad (works offline, without the lists).
-    func playDownload(_ item: DownloadItem, fromStart: Bool = false) {
+    func playDownload(_ item: DownloadItem, fromStart: Bool = false, show: Bool = true) {
         guard let file = downloads.localURL(item.id) else { return }
         var start = 0.0
         if !fromStart, let p = library.progress[item.id], p.resumable { start = p.pos - 5 }
         let media: Media = item.kind == .movie ? .movie(item.mediaID) : .episode(series: item.seriesID, id: item.mediaID)
         let title = item.kind == .movie ? item.title : "\(item.seriesTitle) · S\(item.season) E\(item.episode)"
         play(NowPlaying(media: media, title: title, subtitle: item.subtitle, url: file.path, image: item.image, startSecs: start))
-        playerPage = true
+        if show { fullscreen = true }
     }
 
     func downloadMovie(_ id: String) {
@@ -551,11 +551,12 @@ final class AppModel: ObservableObject {
                 library.progress[key] = p
             }
             if let next = episodeStep(1) {
-                playEpisode(series: next.0, next.1, fromStart: true)
+                playEpisode(series: next.0, next.1, fromStart: true, show: false)
             } else {
                 status = "Finished \(current.title)"
                 now = nil
                 playerPage = false
+                fullscreen = false
             }
         default:
             // Dropped: try again in a few seconds, from where a movie was.

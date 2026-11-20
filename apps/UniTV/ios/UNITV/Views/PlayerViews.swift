@@ -283,28 +283,36 @@ struct FullscreenPlayer: View {
     @State private var hideTask: Task<Void, Never>?
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .bottom) {
             Color.black.ignoresSafeArea()
-            PlayerSurface().ignoresSafeArea()
+            PlayerSurface(fullscreen: true).ignoresSafeArea()
             if controls {
-                VStack {
-                    HStack {
-                        AppButton(kind: .soft, icon: "xmark") { model.fullscreen = false }.accessibilityLabel("Exit full screen")
+                // Slides up from the bottom: Back to the tabs, title, seek
+                // row and controls. Touching it keeps it up a little longer.
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 14) {
+                        AppButton(kind: .soft, icon: "chevron.down", label: "Back") { model.fullscreen = false }
+                            .accessibilityLabel("Back to the app")
                         if let now = model.now {
-                            Text(now.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(now.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                                if !now.subtitle.isEmpty {
+                                    Text(now.subtitle).font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
+                                }
+                            }
                         }
                         Spacer()
                     }
-                    Spacer()
-                    VStack(spacing: 12) {
-                        SeekRow()
-                        ControlRow()
-                    }
-                    .padding(16)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Theme.card.opacity(0.92)))
+                    SeekRow()
+                    ControlRow()
                 }
-                .padding(20)
-                .transition(.opacity)
+                .padding(18)
+                .background(RoundedRectangle(cornerRadius: 16).fill(Theme.card.opacity(0.94)))
+                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { show(true) })
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .contentShape(Rectangle())

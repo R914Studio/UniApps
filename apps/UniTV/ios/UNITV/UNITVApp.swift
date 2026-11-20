@@ -61,13 +61,13 @@ struct AppScreen: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            if model.fullscreen {
-                FullscreenPlayer()
-                    .transition(.opacity)
-                    .zIndex(1)
-            }
         }
-        .animation(.easeInOut(duration: 0.2), value: model.fullscreen)
+        .fullScreenCover(isPresented: $model.fullscreen) {
+            FullscreenPlayer()
+                .environmentObject(model)
+                .environmentObject(model.player)
+                .environmentObject(model.downloads)
+        }
         .sheet(isPresented: $model.showSettings) { SettingsView() }
     }
 

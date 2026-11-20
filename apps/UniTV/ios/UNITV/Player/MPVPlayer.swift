@@ -52,9 +52,12 @@ final class MetalLayer: CAMetalLayer {
     }
 }
 
-/// The view mpv draws into.
+/// The view mpv draws into. Its own layer is the Metal layer, and the
+/// layer's pixel size is kept equal to the view's, so the video fills
+/// whichever box it is moved to (it otherwise stays at its first size).
 final class MPVView: UIView {
-    let metalLayer = MetalLayer()
+    override class var layerClass: AnyClass { MetalLayer.self }
+    var metalLayer: MetalLayer { layer as! MetalLayer }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -62,7 +65,6 @@ final class MPVView: UIView {
         metalLayer.contentsScale = UIScreen.main.nativeScale
         metalLayer.framebufferOnly = true
         metalLayer.backgroundColor = UIColor.black.cgColor
-        layer.addSublayer(metalLayer)
         isUserInteractionEnabled = false
     }
 
@@ -70,10 +72,9 @@ final class MPVView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        metalLayer.frame = bounds
-        CATransaction.commit()
+        let scale = window?.screen.nativeScale ?? UIScreen.main.nativeScale
+        metalLayer.contentsScale = scale
+        metalLayer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
     }
 }
 
@@ -283,21 +284,34 @@ final class MPVPlayer: ObservableObject {
 /// screen at a time; the last one shown takes the video.
 struct PlayerSurface: UIViewRepresentable {
     @EnvironmentObject var model: AppModel
+    /// The full-screen surface takes the video while full screen is on;
+    /// the others only while it is off (both exist during the switch).
+    var fullscreen = false
 
-    func makeUIView(context: Context) -> UIView {
-        let host = UIView()
+    func makeUIView(context: Context) -> SurfaceHost {
+        let host = SurfaceHost()
         host.backgroundColor = .black
         host.clipsToBounds = true
         return host
     }
 
-    func updateUIView(_ host: UIView, context: Context) {
+    func updateUIView(_ host: SurfaceHost, context: Context) {
+        guard fullscreen == model.fullscreen else { return }
         let video = model.player.view
         if video.superview !== host {
             video.removeFromSuperview()
-            video.frame = host.bounds
-            video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.addSubview(video)
+            host.setNeedsLayout()
+        }
+    }
+}
+
+/// Keeps the video view exactly as big as itself.
+final class SurfaceHost: UIView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for sub in subviews where sub.frame != bounds {
+            sub.frame = bounds
         }
     }
 }
