@@ -1,0 +1,103 @@
+# Builds the iPad app on a cloud Mac: runs the tests, takes screenshots on
+# an iPad simulator, and packages an unsigned UNITV.ipa for Sideloadly.
+name: iPad app
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Pick an iPad simulator
+        id: sim
+        run: |
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          ipads = [d for runtime, ds in devices.items() if "iOS" in runtime for d in ds if "iPad Pro" in d["name"]]
+          ipads.sort(key=lambda d: ("13-inch" not in d["name"], d["name"]))
+          print(ipads[0]["udid"])')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep "$udid"
+
+      - name: Build and test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project UNITV.xcodeproj -scheme UNITV \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build.log | xcpretty || (grep -E "error:|failed|FAILED" -A3 build.log | head -200; exit 1)
+
+      - name: Screenshots
+        run: |
+          udid=${{ steps.sim.outputs.udid }}
+          app=$(find build/Build/Products -name "UNITV.app" -path "*iphonesimulator*" | head -1)
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$app"
+          mkdir -p screenshots
+          for screen in ${SCREENS:-home}; do
+            xcrun simctl terminate "$udid" com.r914studio.unitv || true
+            xcrun simctl launch "$udid" com.r914studio.unitv -UNITVDemo -UNITVScreen "$screen"
+            sleep 12
+            xcrun simctl io "$udid" screenshot "screenshots/$screen.png"
+          done
+        env:
+          SCREENS: home
+
+      - name: Unsigned IPA for Sideloadly
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project UNITV.xcodeproj -scheme UNITV \
+            -configuration Release -sdk iphoneos \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            | tee device.log | xcpretty || (grep -E "error:" -A3 device.log | head -100; exit 1)
+          mkdir -p Payload
+          cp -R build-device/Build/Products/Release-iphoneos/UNITV.app Payload/
+          zip -qr UNITV.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ios/screenshots
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UNITV-ipa
+          path: ios/UNITV.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs
+          path: |
+            ios/build.log
+            ios/device.log
+          if-no-files-found: ignore
