@@ -28,8 +28,9 @@ struct LiveView: View {
                         VStack(spacing: 14) { CategoryChips(); GuideView() }
                     } else {
                         ChannelList(narrow: true)
-                        ResizeHandle { panelWidth = min(max(panelWidth - $0, minPanel), geo.size.width - minList - 20) }
-                        LivePanel().frame(width: min(max(panelWidth, minPanel), geo.size.width - minList - 20))
+                        let maxPanel = Double(geo.size.width - minList - 20)
+                        ResizeHandle { panelWidth = min(max(panelWidth - $0, Double(minPanel)), maxPanel) }
+                        LivePanel().frame(width: CGFloat(min(max(panelWidth, Double(minPanel)), maxPanel)))
                     }
                 }
             } else {
