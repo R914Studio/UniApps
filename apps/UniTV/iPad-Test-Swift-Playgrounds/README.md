@@ -6,7 +6,9 @@ A tiny iPad app that checks two things before we build the real one:
 2. It can download the live channel list.
 
 It shows a short log ("What happened") and the channel list with a search box.
-Your server, username and password are typed on the iPad and stay on the iPad.
+Your server, username and password are typed on the iPad each time you run
+it; the test saves nothing (saving inside Swift Playgrounds failed with a
+"CurrentUser.txt" permission error).
 
 The only code file is `ContentView.swift`, in this folder.
 

@@ -136,10 +136,11 @@ func text(_ value: Any?) -> String {
 }
 
 struct ContentView: View {
-    // Remembered on this iPad between runs.
-    @AppStorage("server") private var server = ""
-    @AppStorage("username") private var username = ""
-    @AppStorage("password") private var password = ""
+    // Not remembered between runs: saving settings inside Swift Playgrounds
+    // failed with "no permission to save CurrentUser.txt in Documents".
+    @State private var server = ""
+    @State private var username = ""
+    @State private var password = ""
     @StateObject private var model = TestModel()
     @State private var search = ""
 
