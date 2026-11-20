@@ -49,6 +49,8 @@ struct MoviesView: View {
                 .padding(.bottom, 30)
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+            .refreshable { model.reload(force: true) }
         }
     }
 

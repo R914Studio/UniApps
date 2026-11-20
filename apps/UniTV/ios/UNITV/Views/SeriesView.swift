@@ -43,6 +43,8 @@ struct SeriesView: View {
                             .padding(.bottom, 20)
                         }
                         .scrollIndicators(.hidden)
+                        .scrollDismissesKeyboard(.immediately)
+                        .refreshable { model.reload(force: true) }
                     }
                 }
                 if let s = shown {

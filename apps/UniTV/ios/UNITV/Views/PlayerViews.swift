@@ -31,6 +31,14 @@ struct PlayerCard: View {
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 13, topTrailingRadius: 13))
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { model.fullscreen = true }
+            .gesture(DragGesture(minimumDistance: 30).onEnded { g in
+                let (dx, dy) = (g.translation.width, g.translation.height)
+                if dy < -80 && abs(dx) < 80 {
+                    model.fullscreen = true
+                } else if abs(dx) > 100 && abs(dy) < 80 && !player.isVod && player.isPlaying {
+                    model.switchChannel(dx < 0 ? 1 : -1)
+                }
+            })
             VStack(spacing: 12) {
                 SeekRow()
                 ControlRow()

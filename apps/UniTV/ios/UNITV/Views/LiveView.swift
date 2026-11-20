@@ -17,18 +17,32 @@ struct LiveView: View {
     var body: some View {
         GeometryReader { geo in
             let guide = model.liveGuide
+            let narrow = geo.size.width < 1000
             let room = geo.size.width - minList - 40
             let panelW = guide ? 0 : min(max(panelWidth, minPanel), max(room - catsWidth, minPanel))
             let catsW = min(max(catsWidth, minCategories), max(room - panelW, minCategories))
-            HStack(spacing: 0) {
-                CategoriesCard().frame(width: catsW)
-                ResizeHandle { catsWidth = min(max(catsW + $0, minCategories), room - panelW) }
-                if guide {
-                    GuideView()
-                } else {
-                    ChannelList()
-                    ResizeHandle { panelWidth = min(max(panelW - $0, minPanel), room - catsW) }
-                    LivePanel().frame(width: panelW)
+            if narrow {
+                // Portrait: categories as chips, list and panel side by side.
+                HStack(spacing: 0) {
+                    if guide {
+                        VStack(spacing: 14) { CategoryChips(); GuideView() }
+                    } else {
+                        ChannelList(narrow: true)
+                        ResizeHandle { panelWidth = min(max(panelWidth - $0, minPanel), geo.size.width - minList - 20) }
+                        LivePanel().frame(width: min(max(panelWidth, minPanel), geo.size.width - minList - 20))
+                    }
+                }
+            } else {
+                HStack(spacing: 0) {
+                    CategoriesCard().frame(width: catsW)
+                    ResizeHandle { catsWidth = min(max(catsW + $0, minCategories), room - panelW) }
+                    if guide {
+                        GuideView()
+                    } else {
+                        ChannelList()
+                        ResizeHandle { panelWidth = min(max(panelW - $0, minPanel), room - catsW) }
+                        LivePanel().frame(width: panelW)
+                    }
                 }
             }
         }
@@ -132,10 +146,53 @@ struct CategoriesCard: View {
     }
 }
 
+/// Portrait: All, Favourites and the categories as a sideways chip row.
+struct CategoryChips: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let searching = !(model.search[.live] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                Chip(label: "All channels", on: !searching && model.liveFilter == .all) { pick(.all) }
+                Chip(label: "★ Favourites", on: !searching && model.liveFilter == .favourites) { pick(.favourites) }
+                ForEach(model.orderedLiveCategories) { c in
+                    Chip(label: c.name, on: !searching && model.liveFilter == .category(c.id)) { pick(.category(c.id)) }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func pick(_ f: Filter) {
+        model.liveFilter = f
+        model.search[.live] = ""
+    }
+}
+
 // MARK: - Channel list
 
 struct ChannelList: View {
     @EnvironmentObject var model: AppModel
+    /// Portrait: the categories are a chip row here instead of a column.
+    var narrow = false
+
+    private func headerButtons(labels: Bool) -> some View {
+        HStack(spacing: 10) {
+            Menu {
+                ForEach(LiveSort.allCases, id: \.self) { s in
+                    Button { model.liveSort = s } label: {
+                        if model.liveSort == s { Label(s.rawValue, systemImage: "checkmark") } else { Text(s.rawValue) }
+                    }
+                }
+            } label: {
+                AppButton(icon: "arrow.up.arrow.down", label: labels ? "Sort: \(model.liveSort.rawValue)" : "", height: 40) {}
+                    .allowsHitTesting(false)
+            }
+            AppButton(icon: "calendar", label: labels ? "TV guide" : "", height: 40) { model.liveGuide = true }
+        }
+    }
 
     private var title: String {
         let q = (model.search[.live] ?? "").trimmingCharacters(in: .whitespaces)
@@ -150,6 +207,7 @@ struct ChannelList: View {
     var body: some View {
         let items = model.liveItems
         VStack(alignment: .leading, spacing: 14) {
+            if narrow { CategoryChips() }
             HStack(spacing: 12) {
                 Text(title).font(.system(size: 21, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
                 Circle().fill(Theme.live).frame(width: 8, height: 8)
@@ -157,14 +215,11 @@ struct ChannelList: View {
                     Text("Live now · \(clock(nowSecs()))").font(.system(size: 13)).foregroundStyle(Theme.muted)
                 }
                 Spacer(minLength: 4)
-                Menu {
-                    ForEach(LiveSort.allCases, id: \.self) { s in
-                        Button { model.liveSort = s } label: { Label(s.rawValue, systemImage: model.liveSort == s ? "checkmark" : "") }
-                    }
-                } label: {
-                    AppButton(label: "Sort: \(model.liveSort.rawValue)", height: 40) {}.allowsHitTesting(false)
+                ViewThatFits(in: .horizontal) {
+                    headerButtons(labels: true)
+                    headerButtons(labels: false)
                 }
-                AppButton(icon: "calendar", label: "TV guide", height: 40) { model.liveGuide = true }
+                .layoutPriority(1)
             }
             if items.isEmpty {
                 Text(model.liveFilter == .favourites ? "No favourites yet. Tap ☆ on a channel to add it." : "No channels here.")
@@ -181,6 +236,8 @@ struct ChannelList: View {
                             }
                         }
                     }
+                    .scrollDismissesKeyboard(.immediately)
+                    .refreshable { model.reload(force: true) }
                     .background(RoundedRectangle(cornerRadius: 14).fill(Theme.card))
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))

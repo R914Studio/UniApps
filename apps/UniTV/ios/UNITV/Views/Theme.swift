@@ -62,7 +62,7 @@ struct AppButton: View {
         Button(action: action) {
             HStack(spacing: 7) {
                 if let icon { Image(systemName: icon).font(.system(size: 15, weight: .semibold)) }
-                if !label.isEmpty { Text(label).font(.system(size: height < 40 ? 13 : 15, weight: .semibold)) }
+                if !label.isEmpty { Text(label).font(.system(size: height < 40 ? 13 : 15, weight: .semibold)).lineLimit(1).fixedSize() }
                 if let trailingIcon { Image(systemName: trailingIcon).font(.system(size: 15, weight: .semibold)) }
             }
             .foregroundStyle(enabled ? Theme.text : Theme.disabled)
@@ -185,8 +185,10 @@ struct StarButton: View {
                 .foregroundStyle(on ? Theme.accent : Theme.muted)
                 .frame(width: size, height: size)
                 .contentShape(Rectangle())
+                .symbolEffect(.bounce, value: on)
         }
         .buttonStyle(PressStyle())
+        .sensoryFeedback(.impact(weight: .light), trigger: on)
         .accessibilityLabel(on ? "Remove from favourites" : "Add to favourites")
     }
 }

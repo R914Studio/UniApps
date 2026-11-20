@@ -62,12 +62,14 @@ jobs:
           mkdir -p screenshots
           for screen in ${SCREENS:-home}; do
             xcrun simctl terminate "$udid" com.r914studio.unitv || true
-            xcrun simctl launch "$udid" com.r914studio.unitv -UNITVDemo -UNITVScreen "$screen"
+            args="-UNITVDemo -UNITVScreen ${screen%-portrait}"
+            if [[ "$screen" == *-portrait ]]; then args="$args -UNITVPortrait"; fi
+            xcrun simctl launch "$udid" com.r914studio.unitv $args
             sleep 12
             xcrun simctl io "$udid" screenshot "screenshots/$screen.png"
           done
         env:
-          SCREENS: quick live guide movies series
+          SCREENS: quick live guide movies series live-portrait
 
       - name: Unsigned IPA for Sideloadly
         run: |

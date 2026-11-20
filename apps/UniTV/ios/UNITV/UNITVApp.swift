@@ -39,10 +39,15 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: model.fullscreen)
         .sheet(isPresented: $model.showSettings) { SettingsView() }
-        .onAppear {
+        .task {
             // Screenshots on the cloud Mac are taken in landscape.
-            if model.demo, let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+            guard model.demo, !ProcessInfo.processInfo.arguments.contains("-UNITVPortrait") else { return }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { error in
+                    print("rotation failed: \(error)")
+                }
+                scene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
             }
         }
     }
@@ -124,6 +129,7 @@ struct TabBar: View {
             }
         }
         .padding(4)
+        .sensoryFeedback(.selection, trigger: model.tab)
         .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.lineStrong))
         .fixedSize()
