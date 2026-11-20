@@ -26,7 +26,7 @@ final class LinkTextTests: XCTestCase {
     }
 
     func testRejectsNonHTTP() {
-        XCTAssertNil(LinkText.detect("not a link at all"))
+        XCTAssertNil(LinkText.detect("http://[bad"))
         XCTAssertNil(LinkText.detect("https://"))
     }
 }
@@ -78,7 +78,7 @@ final class DecodingTests: XCTestCase {
 final class AppModelTests: XCTestCase {
     func testInvalidURLShowsError() {
         let model = AppModel(engine: DemoEngine())
-        model.analyze("not a link at all")
+        model.analyze("http://[bad")
         XCTAssertTrue(model.statusIsError)
         XCTAssertEqual(model.status, "Please paste a valid HTTP or HTTPS URL.")
     }
