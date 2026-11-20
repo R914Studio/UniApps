@@ -52,30 +52,32 @@ final class MetalLayer: CAMetalLayer {
     }
 }
 
-/// The view mpv draws into. Its own layer is the Metal layer, and the
-/// layer's pixel size is kept equal to the view's, so the video fills
-/// whichever box it is moved to (it otherwise stays at its first size).
+/// The view mpv draws into, its own layer being the Metal layer.
+///
+/// mpv on iPad doesn't notice when its layer changes size (it keeps
+/// drawing at the first size: a small picture in a corner, or shifted).
+/// So the view never changes size: it is a square as big as the screen's
+/// longer side, mpv draws the picture in it with black bars, and each place
+/// showing the video scales the whole view to fit (see `SurfaceHost`).
 final class MPVView: UIView {
     override class var layerClass: AnyClass { MetalLayer.self }
     var metalLayer: MetalLayer { layer as! MetalLayer }
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    /// Side of the square, in points.
+    static let side: CGFloat = max(UIScreen.main.bounds.width, UIScreen.main.bounds.height)
+
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: Self.side, height: Self.side))
         backgroundColor = .black
-        metalLayer.contentsScale = UIScreen.main.nativeScale
+        let scale = UIScreen.main.nativeScale
+        metalLayer.contentsScale = scale
         metalLayer.framebufferOnly = true
         metalLayer.backgroundColor = UIColor.black.cgColor
+        metalLayer.drawableSize = CGSize(width: Self.side * scale, height: Self.side * scale)
         isUserInteractionEnabled = false
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let scale = window?.screen.nativeScale ?? UIScreen.main.nativeScale
-        metalLayer.contentsScale = scale
-        metalLayer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-    }
 }
 
 @MainActor
@@ -88,7 +90,7 @@ final class MPVPlayer: ObservableObject {
     @Published private(set) var buffering = false
     var onExit: ((PlayerExit) -> Void)?
 
-    let view = MPVView(frame: CGRect(x: 0, y: 0, width: 16, height: 9))
+    let view = MPVView()
     private var mpv: OpaquePointer?
     private var timeshiftSecs = 0.0
     /// First timestamp of the current live stream (start of the buffer).
@@ -306,12 +308,18 @@ struct PlayerSurface: UIViewRepresentable {
     }
 }
 
-/// Keeps the video view exactly as big as itself.
+/// Shows the fixed-size video view scaled to fit: a 16:9 picture fills
+/// the box as far as it can without being cut or stretched (wider boxes
+/// get bars at the sides, taller ones above and below).
 final class SurfaceHost: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
-        for sub in subviews where sub.frame != bounds {
-            sub.frame = bounds
+        let side = MPVView.side
+        let scale = min(bounds.width / side, bounds.height / (side * 9 / 16))
+        for sub in subviews {
+            sub.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            sub.center = CGPoint(x: bounds.midX, y: bounds.midY)
+            sub.transform = CGAffineTransform(scaleX: scale, y: scale)
         }
     }
 }
