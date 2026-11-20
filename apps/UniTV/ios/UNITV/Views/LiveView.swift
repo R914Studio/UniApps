@@ -474,7 +474,7 @@ struct GuideView: View {
                 }
                 Rectangle().fill(Theme.accent).frame(width: 2, height: guideRowHeight).offset(x: x(now, t0))
             }
-            .frame(width: width, height: guideRow, alignment: .leading)
+            .frame(width: width, height: guideRowHeight, alignment: .leading)
             .clipped()
         }
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
