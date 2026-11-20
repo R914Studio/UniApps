@@ -61,13 +61,16 @@ struct AppScreen: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            // Full screen covers everything, tabs included. A quick fade,
+            // not the sliding of an iOS cover.
+            if model.fullscreen {
+                FullscreenPlayer()
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .zIndex(1)
+            }
         }
-        .fullScreenCover(isPresented: $model.fullscreen) {
-            FullscreenPlayer()
-                .environmentObject(model)
-                .environmentObject(model.player)
-                .environmentObject(model.downloads)
-        }
+        .animation(.easeInOut(duration: 0.15), value: model.fullscreen)
         .sheet(isPresented: $model.showSettings) { SettingsView() }
     }
 
