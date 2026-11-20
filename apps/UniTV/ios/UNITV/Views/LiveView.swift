@@ -362,7 +362,7 @@ struct Schedule: View {
 // MARK: - TV guide
 
 private let guideChannelColumn: CGFloat = 210
-private let guideRow: CGFloat = 64
+private let guideRowHeight: CGFloat = 64
 private let guideRuler: CGFloat = 36
 /// Width of one minute.
 private let pxPerMinute: CGFloat = 4.4
@@ -446,7 +446,7 @@ struct GuideView: View {
                 Spacer(minLength: 0)
             }
             .padding(.leading, 12)
-            .frame(width: guideChannelColumn, height: guideRow)
+            .frame(width: guideChannelColumn, height: guideRowHeight)
             .background(Theme.card)
             .contentShape(Rectangle())
             .onTapGesture { model.watchLive(s.id) }
@@ -464,7 +464,7 @@ struct GuideView: View {
                         Text("\(clock(p.start))–\(clock(p.stop))\(replay ? " · Catch-up" : "")").font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
                     }
                     .padding(.horizontal, 10)
-                    .frame(width: max(x1 - x0 - 4, 2), height: guideRow - 12, alignment: .leading)
+                    .frame(width: max(x1 - x0 - 4, 2), height: guideRowHeight - 12, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 8).fill(onNow ? Theme.accentSoft : Theme.raised))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(onNow ? Theme.selectedLine : .clear))
                     .offset(x: x0 + 2)
@@ -472,7 +472,7 @@ struct GuideView: View {
                         if onNow { model.watchLive(s.id) } else if replay { model.playCatchup(s.id, p) }
                     }
                 }
-                Rectangle().fill(Theme.accent).frame(width: 2, height: guideRow).offset(x: x(now, t0))
+                Rectangle().fill(Theme.accent).frame(width: 2, height: guideRowHeight).offset(x: x(now, t0))
             }
             .frame(width: width, height: guideRow, alignment: .leading)
             .clipped()
