@@ -19,7 +19,7 @@ struct QuickView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let cols = geo.size.width > 1000 ? 10 : 6
+            let cols = geo.size.width > 1000 ? 8 : 5
             let rows: CGFloat = 2
             let gridH = rows * (tileHeight + tileGap) - tileGap
             let room = geo.size.height - 20 - 44 - 14
