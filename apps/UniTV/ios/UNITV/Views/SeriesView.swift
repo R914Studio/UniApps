@@ -217,7 +217,8 @@ struct EpisodeRow: View {
                     ProgressLine(fraction: progress.map { $0.finished ? 1 : $0.fraction } ?? 0)
                 }
             }
-            Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(current ? Theme.accent : Theme.muted).frame(width: 36)
+            DownloadButton(id: episodeKey(episode.id)) { model.downloadEpisode(series: series.id, episode) }
+            Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(current ? Theme.accent : Theme.muted).frame(width: 30)
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 10).fill(current ? Theme.accentSoft : .clear))
@@ -227,6 +228,9 @@ struct EpisodeRow: View {
             Button { model.playEpisode(series: series.id, episode) } label: { Label("Play", systemImage: "play.fill") }
             Button { model.playEpisode(series: series.id, episode, fromStart: true) } label: {
                 Label("Play from the start", systemImage: "backward.end")
+            }
+            if model.downloads.item(episodeKey(episode.id)) == nil {
+                Button { model.downloadEpisode(series: series.id, episode) } label: { Label("Download", systemImage: "arrow.down.circle") }
             }
         }
     }

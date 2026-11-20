@@ -1,7 +1,16 @@
 import SwiftUI
 
+/// Lets iOS hand finished background downloads to the app.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        DownloadManager.shared.backgroundCompletion = completionHandler
+    }
+}
+
 @main
 struct UNITVApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
 
     var body: some Scene {
@@ -9,6 +18,7 @@ struct UNITVApp: App {
             RootView()
                 .environmentObject(model)
                 .environmentObject(model.player)
+                .environmentObject(model.downloads)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
         }
@@ -62,7 +72,7 @@ struct AppScreen: View {
     }
 
     @ViewBuilder private var content: some View {
-        if model.catalog == nil && model.tab != .quick && !model.playerPage {
+        if model.catalog == nil && model.tab != .quick && model.tab != .downloads && !model.playerPage {
             VStack(spacing: 14) {
                 if model.loading { ProgressView().controlSize(.large) }
                 Text(model.loading ? "Loading your lists…" : "Connect in Settings to see your lists.")
@@ -77,6 +87,7 @@ struct AppScreen: View {
             case .live: LiveView()
             case .movies: MoviesView()
             case .series: SeriesView()
+            case .downloads: DownloadsView()
             }
         }
     }
@@ -155,6 +166,7 @@ struct SearchField: View {
         case .live: return "Search \(group(c.live.count)) channels"
         case .movies: return "Search \(group(c.movies.count)) movies"
         case .series: return "Search \(group(c.series.count)) series"
+        case .downloads: return "Search downloads"
         }
     }
 

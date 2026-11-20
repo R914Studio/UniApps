@@ -4,7 +4,7 @@ import SwiftUI
 // progress. Port of the Windows app's main.rs.
 
 enum Tab: Int, CaseIterable, Identifiable {
-    case quick, live, movies, series
+    case quick, live, movies, series, downloads
     var id: Int { rawValue }
 
     var label: String {
@@ -13,6 +13,7 @@ enum Tab: Int, CaseIterable, Identifiable {
         case .live: "Live"
         case .movies: "Movies"
         case .series: "Series"
+        case .downloads: "Downloads"
         }
     }
 
@@ -22,6 +23,7 @@ enum Tab: Int, CaseIterable, Identifiable {
         case .live: "dot.radiowaves.left.and.right"
         case .movies: "film"
         case .series: "rectangle.stack"
+        case .downloads: "arrow.down.circle"
         }
     }
 }
@@ -144,6 +146,7 @@ final class AppModel: ObservableObject {
     @Published var quickEditing = false
 
     let player = MPVPlayer()
+    let downloads = DownloadManager.shared
     /// Bumped whenever the lists' inputs change (catalog, favourites).
     private var dataGen = 0
     private var listCache: [String: (String, [Int])] = [:]
@@ -407,7 +410,7 @@ final class AppModel: ObservableObject {
         let image = (info?.backdrop).flatMap { $0.isEmpty ? nil : $0 } ?? m.poster
         play(NowPlaying(media: .movie(id), title: m.title,
                         subtitle: [m.year, cat.movieCategory(m.categoryID)].filter { !$0.isEmpty }.joined(separator: " · "),
-                        url: creds.movieURL(id, ext: ext), image: image, startSecs: start))
+                        url: downloads.localURL(movieKey(id))?.path ?? creds.movieURL(id, ext: ext), image: image, startSecs: start))
         playerPage = true
     }
 
@@ -416,9 +419,41 @@ final class AppModel: ObservableObject {
         var start = 0.0
         if !fromStart, let p = library.progress[episodeKey(ep.id)], p.resumable { start = p.pos - 5 }
         play(NowPlaying(media: .episode(series: series, id: ep.id), title: "\(s.title) · S\(ep.season) E\(ep.num)",
-                        subtitle: ep.title, url: creds.episodeURL(ep.id, ext: ep.ext),
+                        subtitle: ep.title, url: downloads.localURL(episodeKey(ep.id))?.path ?? creds.episodeURL(ep.id, ext: ep.ext),
                         image: s.backdrop.isEmpty ? s.cover : s.backdrop, startSecs: start))
         playerPage = true
+    }
+
+    /// Plays a download from the iPad (works offline, without the lists).
+    func playDownload(_ item: DownloadItem, fromStart: Bool = false) {
+        guard let file = downloads.localURL(item.id) else { return }
+        var start = 0.0
+        if !fromStart, let p = library.progress[item.id], p.resumable { start = p.pos - 5 }
+        let media: Media = item.kind == .movie ? .movie(item.mediaID) : .episode(series: item.seriesID, id: item.mediaID)
+        let title = item.kind == .movie ? item.title : "\(item.seriesTitle) · S\(item.season) E\(item.episode)"
+        play(NowPlaying(media: media, title: title, subtitle: item.subtitle, url: file.path, image: item.image, startSecs: start))
+        playerPage = true
+    }
+
+    func downloadMovie(_ id: String) {
+        guard let cat = catalog, let m = cat.movie(id) else { return }
+        let info = vodInfo[id]
+        let ext = (info?.ext).flatMap { $0.isEmpty ? nil : $0 } ?? (m.ext.isEmpty ? "mp4" : m.ext)
+        downloads.start(DownloadItem(
+            id: movieKey(id), kind: .movie, mediaID: id, title: m.title,
+            subtitle: [m.year, cat.movieCategory(m.categoryID)].filter { !$0.isEmpty }.joined(separator: " · "),
+            image: m.poster, durationSecs: info?.durationSecs ?? 0, remoteURL: creds.movieURL(id, ext: ext),
+            fileName: "movie-\(id).\(ext)"))
+    }
+
+    func downloadEpisode(series: String, _ ep: Episode) {
+        guard let s = catalog?.series(series) else { return }
+        let ext = ep.ext.isEmpty ? "mp4" : ep.ext
+        downloads.start(DownloadItem(
+            id: episodeKey(ep.id), kind: .episode, mediaID: ep.id, title: ep.title, subtitle: ep.title,
+            image: ep.image.isEmpty ? s.cover : ep.image, seriesID: series, seriesTitle: s.title,
+            season: ep.season, episode: ep.num, durationSecs: ep.durationSecs,
+            remoteURL: creds.episodeURL(ep.id, ext: ext), fileName: "episode-\(ep.id).\(ext)"))
     }
 
     /// The episode before (-1) or after (1) the one playing.
@@ -554,6 +589,9 @@ final class AppModel: ObservableObject {
         case "movies": tab = .movies
         case "series": tab = .series; seriesSelected = catalog!.series[0].id; seriesInfo[catalog!.series[0].id] = DemoData.seriesInfo()
         case "settings": showSettings = true
+        case "downloads":
+            tab = .downloads
+            downloads.setDemo(DemoData.downloads(catalog!))
         default: break
         }
     }

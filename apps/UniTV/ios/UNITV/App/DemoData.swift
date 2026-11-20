@@ -80,6 +80,31 @@ enum DemoData {
         return g
     }
 
+    static func downloads(_ cat: Catalog) -> [DownloadItem] {
+        var out: [DownloadItem] = []
+        for (i, m) in cat.movies.prefix(3).enumerated() {
+            var item = DownloadItem(id: movieKey(m.id), kind: .movie, mediaID: m.id, title: m.title,
+                                    subtitle: "\(m.year) · \(cat.movieCategory(m.categoryID))", image: "", durationSecs: 6500,
+                                    remoteURL: "http://demo/\(m.id).mp4", fileName: "movie-\(m.id).mp4")
+            item.state = i == 0 ? .downloading : .done
+            item.total = Int64([2_400_000_000, 1_800_000_000, 3_100_000_000][i])
+            item.received = i == 0 ? item.total * 58 / 100 : item.total
+            out.append(item)
+        }
+        let s = cat.series[0]
+        for (i, name) in ["The Return", "Old Debts", "Crossroads"].enumerated() {
+            var item = DownloadItem(id: episodeKey("1-\(i)"), kind: .episode, mediaID: "1-\(i)", title: name, subtitle: name,
+                                    image: "", seriesID: s.id, seriesTitle: s.title, season: 1, episode: i + 1, durationSecs: 2600,
+                                    remoteURL: "http://demo/e\(i).mkv", fileName: "episode-\(i).mkv")
+            item.state = [.done, .paused, .failed][i]
+            item.error = i == 2 ? "The server answered 403." : ""
+            item.total = 610_000_000
+            item.received = [item.total, item.total / 3, 0][i]
+            out.append(item)
+        }
+        return out
+    }
+
     static func seriesInfo() -> SeriesInfo {
         let names = ["The Return", "Old Debts", "Crossroads", "Under the Same Roof", "What the Wind Knows", "Before Dawn"]
         return SeriesInfo(seasons: (1...3).map { season in

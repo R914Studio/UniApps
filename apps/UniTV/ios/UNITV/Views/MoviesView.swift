@@ -100,6 +100,7 @@ struct MovieHero: View {
                     if let trailer {
                         AppButton(kind: .soft, label: "Trailer", height: 48) { openTrailer(trailer) }
                     }
+                    DownloadButton(id: movieKey(movie.id), wide: true, height: 48) { model.downloadMovie(movie.id) }
                     StarButton(on: model.library.isFavMovie(movie.id), size: 48) { model.library.toggleFavMovie(movie.id) }
                         .background(RoundedRectangle(cornerRadius: 10).fill(Theme.raised))
                 }
@@ -233,6 +234,9 @@ struct MoviePoster: View {
         .onTapGesture(perform: select)
         .contextMenu {
             Button { model.playMovie(movie.id) } label: { Label("Play", systemImage: "play.fill") }
+            if model.downloads.item(movieKey(movie.id)) == nil {
+                Button { model.downloadMovie(movie.id) } label: { Label("Download", systemImage: "arrow.down.circle") }
+            }
             Button { model.library.toggleFavMovie(movie.id) } label: {
                 Label(model.library.isFavMovie(movie.id) ? "Remove from favourites" : "Add to favourites", systemImage: "star")
             }
