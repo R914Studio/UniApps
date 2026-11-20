@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UNIDOWN · Universal Video & Image Downloader</title>
+  <meta name="description" content="Find and download images and videos from public webpages and social media links." />
+  <meta name="theme-color" content="#0b0b14" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <!-- Safari "Add to Home Screen" icon and label -->
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-title" content="UNIDOWN" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=5" />
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <span class="orb orb-1"></span><span class="orb orb-2"></span><span class="orb orb-3"></span>
+  </div>
+
+  <main class="wrap">
+    <header class="hero">
+      <h1 class="logo" aria-label="UNIDOWN">
+        <svg class="logo-svg" viewBox="-4 0 532 120" role="img" aria-hidden="true">
+          <defs>
+            <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#7c5cff" />
+              <stop offset="50%" stop-color="#ff4fd8" />
+              <stop offset="100%" stop-color="#ffb84f" />
+            </linearGradient>
+            <filter id="glow" x="-20%" y="-50%" width="140%" height="200%">
+              <feGaussianBlur stdDeviation="6" result="b" />
+              <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+          </defs>
+          <g filter="url(#glow)" fill="url(#lg)" font-family="'Space Grotesk', 'Inter', sans-serif" font-weight="700" font-size="104" letter-spacing="2">
+            <text x="0" y="96">UNID</text>
+            <!-- the "O" is a download button -->
+            <g transform="translate(300 58)">
+              <circle r="42" fill="none" stroke="url(#lg)" stroke-width="15" />
+              <path d="M0 -20 V14 M-14 1 L0 15 L14 1" fill="none" stroke="url(#lg)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+            </g>
+            <text x="352" y="96">WN</text>
+          </g>
+        </svg>
+      </h1>
+    </header>
+
+    <form class="search" id="form" autocomplete="off">
+      <div class="field">
+        <svg class="field-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" /></svg>
+        <input id="url" type="url" inputmode="url" placeholder="Paste any webpage, image, video or social link…" aria-label="Webpage or media URL" required />
+        <button type="button" class="ghost" id="pasteBtn" title="Paste from clipboard">Paste</button>
+        <button type="button" class="ghost hidden" id="clearBtn" title="Clear" aria-label="Clear">✕</button>
+      </div>
+      <button type="submit" class="primary" id="goBtn">
+        <span class="btn-label">Check link</span>
+        <span class="spinner" aria-hidden="true"></span>
+      </button>
+    </form>
+
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+
+    <section class="results hidden" id="results" aria-live="polite">
+      <div class="results-head">
+        <div class="meta">
+          <span class="badge" id="rPlatform"></span>
+          <h2 id="rTitle"></h2>
+          <p id="rAuthor"></p>
+        </div>
+        <div class="bulk" id="bulk"></div>
+      </div>
+      <div class="tabs hidden" id="tabs" role="tablist"></div>
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <section class="skeleton hidden" id="skeleton" aria-hidden="true">
+      <div class="sk-line w40"></div><div class="sk-line w70"></div>
+      <div class="grid"><div class="sk-card"></div><div class="sk-card"></div><div class="sk-card"></div></div>
+    </section>
+
+  </main>
+
+  <footer class="foot">
+    UNIDOWN · For personal use. Only download content you have the right to save.
+  </footer>
+
+  <template id="cardTpl">
+    <article class="card">
+      <div class="thumb">
+        <img alt="" loading="lazy" />
+        <span class="kind"></span>
+        <span class="dur hidden"></span>
+      </div>
+      <div class="card-body">
+        <div class="row">
+          <span class="dims"></span>
+          <select class="quality hidden" aria-label="Quality"></select>
+        </div>
+        <button class="dl primary small">
+          <span class="dl-label">Download</span>
+          <span class="progress"><span class="bar"></span></span>
+        </button>
+      </div>
+    </article>
+  </template>
+
+  <script src="/app.js?v=6" defer></script>
+</body>
+</html>

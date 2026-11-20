@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+unidown.log
+*.log
+
+# iPad app: generated / downloaded at build time
+iPad-App/build/
+iPad-App/Python.xcframework/
+iPad-App/UniDown.xcodeproj/
+iPad-App/UniDown/Info.plist
+iPad-App/iPad-Install/
+.DS_Store
