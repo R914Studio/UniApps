@@ -414,7 +414,6 @@ final class AppModel: ObservableObject {
 
     func playMovie(_ id: String, fromStart: Bool = false, show: Bool = true) {
         guard let cat = catalog, let m = cat.movie(id) else { return }
-        movieSelected = id // the Movies banner follows what's playing
         let info = vodInfo[id]
         var start = 0.0
         if !fromStart, let p = library.progress[movieKey(id)], p.resumable { start = p.pos - 5 }
@@ -441,7 +440,6 @@ final class AppModel: ObservableObject {
         guard let file = downloads.localURL(item.id) else { return }
         var start = 0.0
         if !fromStart, let p = library.progress[item.id], p.resumable { start = p.pos - 5 }
-        if item.kind == .movie { movieSelected = item.mediaID }
         let media: Media = item.kind == .movie ? .movie(item.mediaID) : .episode(series: item.seriesID, id: item.mediaID)
         let title = item.kind == .movie ? item.title : "\(item.seriesTitle) · S\(item.season) E\(item.episode)"
         play(NowPlaying(media: media, title: title, subtitle: item.subtitle, url: file.path, image: item.image, startSecs: start))

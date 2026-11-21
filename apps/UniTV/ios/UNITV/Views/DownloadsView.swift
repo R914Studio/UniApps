@@ -168,8 +168,7 @@ struct DownloadButton: View {
     @EnvironmentObject var downloads: DownloadManager
     @State private var confirmDelete = false
     let id: String
-    /// Square button with a raised background (movie hero). Icon only;
-    /// the state is in the accessibility label.
+    /// Show the state as text next to the icon (movie hero).
     var wide = false
     var height: CGFloat = touchSize
     let start: () -> Void
@@ -185,8 +184,12 @@ struct DownloadButton: View {
             case .done?: confirmDelete = true
             }
         } label: {
-            icon(item)
+            HStack(spacing: 8) {
+                icon(item)
+                if wide { Text(label(item)).font(.system(size: 15, weight: .semibold)).lineLimit(1).fixedSize() }
+            }
             .foregroundStyle(item?.state == .done ? Theme.accent : item?.state == .failed ? Theme.live : Theme.text)
+            .padding(.horizontal, wide ? 16 : 0)
             .frame(minWidth: height, minHeight: height)
             .background(RoundedRectangle(cornerRadius: 10).fill(wide ? Theme.raised : Color.clear))
             .contentShape(Rectangle())

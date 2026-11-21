@@ -90,13 +90,12 @@ struct MovieHero: View {
                 }
                 Spacer(minLength: 8)
                 HStack(spacing: 10) {
-                    AccentButton(label: progress == nil ? "Play" : "Resume") {
+                    AccentButton(label: progress.map { "Resume · \(formatMinutes($0.dur - $0.pos)) left" } ?? "Play") {
                         model.playMovie(movie.id)
                     }
                     .fixedSize()
                     if progress != nil {
-                        AppButton(kind: .soft, icon: "backward.end.fill", height: 48) { model.playMovie(movie.id, fromStart: true) }
-                            .accessibilityLabel("Play from the start")
+                        AppButton(kind: .soft, label: "From the start", height: 48) { model.playMovie(movie.id, fromStart: true) }
                     }
                     if let trailer {
                         AppButton(kind: .soft, label: "Trailer", height: 48) { openTrailer(trailer) }
