@@ -68,7 +68,7 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(r.foundMessage, "Found 1 video and 1 image.")
     }
 
-    func testHighestQualityIsDefaultAndLabelsFallBack() {
+    @MainActor func testHighestQualityIsDefaultAndLabelsFallBack() {
         let video = MediaItem(index: 0, kind: "video", preview: nil, width: nil, height: nil, duration: nil,
                               qualities: [QualityOption(id: 1, label: "2160p"), QualityOption(id: 2, label: "1080p")])
         XCTAssertEqual(video.defaultQuality, 1)
