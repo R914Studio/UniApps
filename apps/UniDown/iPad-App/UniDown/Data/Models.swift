@@ -35,11 +35,29 @@ struct MediaItem: Decodable, Equatable, Identifiable {
 
     var id: Int { index }
     var isVideo: Bool { kind == "video" }
+    /// The highest resolution (the list comes highest first); selected by default.
+    var defaultQuality: Int { qualities.first?.id ?? 0 }
 
-    var dimsLabel: String {
+    var dimsLabel: String { dimsLabel(probed: nil) }
+
+    /// "1920×1080". Videos without a reported size fall back to the best
+    /// quality's label ("1080p"); images to a size probed from the file.
+    func dimsLabel(probed: PixelSize?) -> String {
         if let w = width, let h = height, w > 0, h > 0 { return "\(w)×\(h)" }
+        if let p = probed { return "\(p.width)×\(p.height)" }
+        if isVideo, let label = qualities.lazy.compactMap({ $0.label.firstMatch(of: #/\d{3,4}p/#) }).first {
+            return String(label.output)
+        }
         return isVideo ? "Video" : "Image"
     }
+
+    /// The image's size isn't known yet and can be read from the file.
+    var needsSizeProbe: Bool { !isVideo && !((width ?? 0) > 0 && (height ?? 0) > 0) }
+}
+
+struct PixelSize: Decodable, Equatable {
+    let width: Int
+    let height: Int
 }
 
 struct Preview: Decodable, Equatable {
@@ -177,6 +195,12 @@ struct EngineError: LocalizedError, Equatable {
 
 protocol MediaEngine: AnyObject {
     func analyze(_ url: String) async throws -> AnalyzeResult
+    /// Reads an image's pixel size from its file header (nil if unknown).
+    func imageSize(token: String, index: Int) async -> PixelSize?
     func download(token: String, item: MediaItem, quality: Int,
                   progress: @escaping @Sendable (DownloadProgress) -> Void) async throws -> DownloadedFile
+}
+
+extension MediaEngine {
+    func imageSize(token: String, index: Int) async -> PixelSize? { nil }
 }

@@ -161,7 +161,7 @@ struct MediaCard: View {
 
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
-                    Text(item.dimsLabel)
+                    Text(item.dimsLabel(probed: model.probedSizes[item.index]))
                         .font(Theme.inter(13.4))
                         .foregroundStyle(Theme.muted)
                     Spacer(minLength: 0)
@@ -170,6 +170,7 @@ struct MediaCard: View {
                     }
                 }
                 .frame(height: 34)
+                .task(id: "\(model.result?.token ?? "")-\(item.index)") { await model.probeSize(item) }
 
                 DownloadButton(state: model.state(AppModel.cardKey(item.index)),
                                idleLabel: item.isVideo ? "Save video" : "Save image",
@@ -193,7 +194,7 @@ struct QualityMenu: View {
     let item: MediaItem
 
     var body: some View {
-        let selected = model.selectedQuality[item.index] ?? 0
+        let selected = model.quality(for: item)
         Menu {
             Picker("Quality", selection: Binding(
                 get: { selected },
@@ -202,7 +203,7 @@ struct QualityMenu: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Text(item.qualities.first { $0.id == selected }?.label ?? "Best")
+                Text(item.qualities.first { $0.id == selected }?.label ?? "")
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
             }

@@ -68,6 +68,20 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(r.foundMessage, "Found 1 video and 1 image.")
     }
 
+    func testHighestQualityIsDefaultAndLabelsFallBack() {
+        let video = MediaItem(index: 0, kind: "video", preview: nil, width: nil, height: nil, duration: nil,
+                              qualities: [QualityOption(id: 1, label: "2160p"), QualityOption(id: 2, label: "1080p")])
+        XCTAssertEqual(video.defaultQuality, 1)
+        XCTAssertEqual(video.dimsLabel, "2160p")
+        XCTAssertFalse(video.needsSizeProbe)
+        let image = MediaItem(index: 1, kind: "image", preview: nil, width: nil, height: nil, duration: nil,
+                              qualities: [QualityOption(id: 0, label: "Original")])
+        XCTAssertTrue(image.needsSizeProbe)
+        XCTAssertEqual(image.dimsLabel(probed: PixelSize(width: 4032, height: 3024)), "4032×3024")
+        let model = AppModel(engine: DemoEngine())
+        XCTAssertEqual(model.quality(for: video), 1)
+    }
+
     func testFoundMessagePlurals() {
         XCTAssertEqual(DemoEngine.sample(mixed: true).foundMessage, "Found 3 videos and 4 images.")
         XCTAssertEqual(DemoEngine.sample(mixed: false).foundMessage, "Found 1 video.")

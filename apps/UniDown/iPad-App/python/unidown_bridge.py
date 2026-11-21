@@ -219,6 +219,23 @@ def _filename(result: Result, index: int, ext: str) -> str:
 # --------------------------------------------------------------------------- #
 # Analyze
 # --------------------------------------------------------------------------- #
+def _quality_options(m: Media) -> list[dict]:
+    """The quality menu, highest resolution first and without the generic "Best".
+
+    "Best" prefers Photos-friendly codecs over size, so it can pick less than
+    the top resolution; an explicit height asks for exactly that size. Ids stay
+    the server-side indexes, so start_download picks the same entry.
+    """
+    import re
+
+    options = [{"id": qi, "label": q.label} for qi, q in enumerate(m.qualities)]
+    if len(options) > 1 and options[0]["label"] == "Best":
+        options = options[1:]
+    for o in options:
+        o["label"] = re.sub(r"^Best \((.+)\)$", r"\1", o["label"])
+    return options
+
+
 def analyze(arg: str) -> str:
     url = _args(arg).get("url") or ""
     if not isinstance(url, str) or not url.strip() or len(url) > 2048:
@@ -247,11 +264,96 @@ def analyze(arg: str) -> str:
                 "width": m.width,
                 "height": m.height,
                 "duration": m.duration,
-                "qualities": [{"id": qi, "label": q.label} for qi, q in enumerate(m.qualities)],
+                "qualities": _quality_options(m),
             }
             for i, m in enumerate(result.media)
         ],
     })
+
+
+# --------------------------------------------------------------------------- #
+# Image size: many sources don't report it, so read just the file's header.
+# --------------------------------------------------------------------------- #
+_PROBE_LIMIT = 512 * 1024  # JPEG EXIF thumbnails can push the size marker far in
+
+
+def _parse_image_size(b: bytes) -> tuple[int, int] | None:
+    """(width, height) from the start of a PNG, GIF, JPEG or WebP file."""
+    import struct
+
+    if b[:8] == b"\x89PNG\r\n\x1a\n" and len(b) >= 24:
+        return struct.unpack(">II", b[16:24])
+    if b[:6] in (b"GIF87a", b"GIF89a") and len(b) >= 10:
+        return struct.unpack("<HH", b[6:10])
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP" and len(b) >= 30:
+        chunk = b[12:16]
+        if chunk == b"VP8 " and b[23:26] == b"\x9d\x01\x2a":
+            w, h = struct.unpack("<HH", b[26:30])
+            return w & 0x3FFF, h & 0x3FFF
+        if chunk == b"VP8L" and b[20] == 0x2F:
+            bits = int.from_bytes(b[21:25], "little")
+            return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+        if chunk == b"VP8X":
+            return int.from_bytes(b[24:27], "little") + 1, int.from_bytes(b[27:30], "little") + 1
+        return None
+    if b[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(b):
+            if b[i] != 0xFF:
+                i += 1
+                continue
+            marker = b[i + 1]
+            if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7 or marker == 0xFF:
+                i += 1 if marker == 0xFF else 2
+                continue
+            seg = struct.unpack(">H", b[i + 2:i + 4])[0]
+            # SOF0..SOF15 except DHT (C4), JPG (C8) and DAC (CC)
+            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                h, w = struct.unpack(">HH", b[i + 5:i + 9])
+                return w, h
+            i += 2 + seg
+    return None
+
+
+def image_size(arg: str) -> str:
+    """{token, index} -> {width, height} of an image item (0 x 0 if unknown)."""
+    import httpx
+
+    a = _args(arg)
+    result = _get(str(a.get("token") or ""))
+    try:
+        index = int(a.get("index", 0))
+    except (TypeError, ValueError):
+        index = -1
+    if result is None or not 0 <= index < len(result.media):
+        return _err("Media not found")
+    media = result.media[index]
+    if media.width and media.height:
+        return _ok({"width": media.width, "height": media.height})
+    quality = media.qualities[0]
+    if media.kind != "image" or quality.mode != "direct" or not quality.url:
+        return _ok({"width": 0, "height": 0})
+    web = result.platform == "web"
+    data = b""
+    try:
+        with httpx.Client(
+            follow_redirects=True,
+            timeout=httpx.Timeout(10),
+            event_hooks={"request": [check_request]} if web else {},
+        ) as client, client.stream("GET", quality.url, headers=quality.headers) as r:
+            if r.status_code < 400:
+                for chunk in r.iter_bytes(1 << 14):
+                    data += chunk
+                    size = _parse_image_size(data)
+                    if size or len(data) >= _PROBE_LIMIT:
+                        break
+    except Exception as exc:  # noqa: BLE001
+        log.info("Image size probe failed: %s", exc)
+    size = _parse_image_size(data) if data else None
+    if not size or size[0] <= 0 or size[1] <= 0:
+        return _ok({"width": 0, "height": 0})
+    media.width, media.height = size
+    return _ok({"width": size[0], "height": size[1]})
 
 
 # --------------------------------------------------------------------------- #

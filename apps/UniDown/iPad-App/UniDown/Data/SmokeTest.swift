@@ -25,7 +25,7 @@ enum SmokeTest {
                     entry["items"] = r.items.map { "\($0.kind) \($0.dimsLabel) [\($0.qualities.map(\.label).joined(separator: ","))]" }
                     if let first = r.items.first {
                         // Download the smallest listed quality to keep CI fast.
-                        let q = first.qualities.count > 1 ? first.qualities.count - 1 : 0
+                        let q = first.qualities.last?.id ?? 0
                         let file = try await engine.download(token: r.token, item: first, quality: q) { _ in }
                         let size = (try? FileManager.default.attributesOfItem(atPath: file.url.path)[.size] as? Int) ?? 0
                         entry["download"] = "\(file.url.lastPathComponent) \(size) bytes"

@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     @Published var filter: MediaFilter = .all
     @Published var buttons: [String: ButtonState] = [:]
     @Published var selectedQuality: [Int: Int] = [:]
+    /// Image sizes read from the files when the source didn't report them.
+    @Published var probedSizes: [Int: PixelSize] = [:]
 
     let engine: MediaEngine
     private var lastAnalyzed = ""
@@ -74,6 +76,7 @@ final class AppModel: ObservableObject {
         resetTasks = [:]
         buttons = [:]
         selectedQuality = [:]
+        probedSizes = [:]
         filter = .all
         result = r
         setStatus(r.foundMessage)
@@ -116,14 +119,24 @@ final class AppModel: ObservableObject {
         if !state(key).isBusy { buttons[key] = .idle }
     }
 
+    func quality(for item: MediaItem) -> Int { selectedQuality[item.index] ?? item.defaultQuality }
+
     func downloadItem(_ item: MediaItem) {
-        Task { await runDownload(key: Self.cardKey(item.index), jobs: [(item, selectedQuality[item.index] ?? 0)]) }
+        Task { await runDownload(key: Self.cardKey(item.index), jobs: [(item, quality(for: item))]) }
+    }
+
+    /// Fills in an image's resolution when the source didn't report it.
+    func probeSize(_ item: MediaItem) async {
+        guard item.needsSizeProbe, probedSizes[item.index] == nil, let token = result?.token else { return }
+        if let size = await engine.imageSize(token: token, index: item.index), result?.token == token {
+            probedSizes[item.index] = size
+        }
     }
 
     func downloadAll(_ filter: MediaFilter) {
         guard let result else { return }
         let items = result.items.filter { filter == .all || $0.kind == filter.rawValue }
-        Task { await runDownload(key: Self.bulkKey(filter), jobs: items.map { ($0, 0) }) }
+        Task { await runDownload(key: Self.bulkKey(filter), jobs: items.map { ($0, $0.defaultQuality) }) }
     }
 
     private func runDownload(key: String, jobs: [(MediaItem, Int)]) async {
@@ -207,7 +220,7 @@ final class AppModel: ObservableObject {
             buttons[Self.cardKey(1)] = .done("Saved ✓")
             buttons[Self.cardKey(2)] = .failed("Failed, retry")
             buttons[Self.bulkKey(.video)] = .busy(label: "1/3 · Preparing…", fraction: nil)
-            selectedQuality[3] = 1
+            selectedQuality[3] = 2
         case "error":
             input = "https://www.instagram.com/p/private-post/"
             setStatus("This post can't be fetched without logging in (common for Instagram photo posts). Videos and Reels usually work.", error: true)

@@ -17,8 +17,8 @@ enum LaunchOptions {
 /// Mock engine with canned results, so every screen can be rendered without network.
 final class DemoEngine: MediaEngine {
     static func sample(mixed: Bool) -> AnalyzeResult {
-        let q = [QualityOption(id: 0, label: "Best"), QualityOption(id: 1, label: "1080p"),
-                 QualityOption(id: 2, label: "720p"), QualityOption(id: 3, label: "480p")]
+        let q = [QualityOption(id: 1, label: "1080p"), QualityOption(id: 2, label: "720p"),
+                 QualityOption(id: 3, label: "480p")]
         let orig = [QualityOption(id: 0, label: "Original")]
         if !mixed {
             return AnalyzeResult(

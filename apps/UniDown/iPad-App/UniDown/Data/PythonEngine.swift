@@ -116,6 +116,28 @@ final class PythonEngine: MediaEngine {
         return try await call("analyze", arg, as: AnalyzeResult.self)
     }
 
+    /// At most three header reads at once, off Swift's shared thread pool
+    /// (each one blocks on the network inside Python).
+    private static let probeQueue: OperationQueue = {
+        let q = OperationQueue()
+        q.maxConcurrentOperationCount = 3
+        q.qualityOfService = .utility
+        return q
+    }()
+
+    func imageSize(token: String, index: Int) async -> PixelSize? {
+        guard (try? await startup.value) != nil,
+              let data = try? JSONSerialization.data(withJSONObject: ["token": token, "index": index]),
+              let arg = String(data: data, encoding: .utf8) else { return nil }
+        let raw: String = await withCheckedContinuation { cont in
+            Self.probeQueue.addOperation { cont.resume(returning: PythonRuntime.shared.call("image_size", arg)) }
+        }
+        guard let json = raw.data(using: .utf8),
+              let env = try? JSONDecoder().decode(Envelope<PixelSize>.self, from: json),
+              let size = env.data, size.width > 0, size.height > 0 else { return nil }
+        return size
+    }
+
     /// Raw JSON from a diagnostics function (selftest / logs).
     func diagnostics(_ function: String) async throws -> String {
         try await startup.value
