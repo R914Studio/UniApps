@@ -90,17 +90,18 @@ struct MovieHero: View {
                 }
                 Spacer(minLength: 8)
                 HStack(spacing: 10) {
-                    AccentButton(label: progress.map { "Resume · \(formatMinutes($0.dur - $0.pos)) left" } ?? "Play") {
+                    AccentButton(label: progress != nil ? "Resume" : "Play") {
                         model.playMovie(movie.id)
                     }
                     .fixedSize()
                     if progress != nil {
-                        AppButton(kind: .soft, label: "From the start", height: 48) { model.playMovie(movie.id, fromStart: true) }
+                        AppButton(kind: .soft, icon: "backward.end.fill", height: 48) { model.playMovie(movie.id, fromStart: true) }
+                            .accessibilityLabel("Play from the start")
                     }
                     if let trailer {
-                        AppButton(kind: .soft, label: "Trailer", height: 48) { openTrailer(trailer) }
+                        AppButton(kind: .soft, icon: "film", height: 48) { openTrailer(trailer) }.accessibilityLabel("Trailer")
                     }
-                    DownloadButton(id: movieKey(movie.id), wide: true, height: 48) { model.downloadMovie(movie.id) }
+                    DownloadButton(id: movieKey(movie.id), boxed: true, height: 48) { model.downloadMovie(movie.id) }
                     StarButton(on: model.library.isFavMovie(movie.id), size: 48) { model.library.toggleFavMovie(movie.id) }
                         .background(RoundedRectangle(cornerRadius: 10).fill(Theme.raised))
                 }

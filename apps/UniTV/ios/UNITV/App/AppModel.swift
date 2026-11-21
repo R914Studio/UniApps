@@ -417,6 +417,8 @@ final class AppModel: ObservableObject {
         let info = vodInfo[id]
         var start = 0.0
         if !fromStart, let p = library.progress[movieKey(id)], p.resumable { start = p.pos - 5 }
+        // The Movies banner follows whatever movie plays (Continue watching, next/previous).
+        movieSelected = id
         let ext = (info?.ext).flatMap { $0.isEmpty ? nil : $0 } ?? m.ext
         let image = (info?.backdrop).flatMap { $0.isEmpty ? nil : $0 } ?? m.poster
         play(NowPlaying(media: .movie(id), title: m.title,

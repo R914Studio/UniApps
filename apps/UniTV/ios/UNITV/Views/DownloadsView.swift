@@ -168,8 +168,8 @@ struct DownloadButton: View {
     @EnvironmentObject var downloads: DownloadManager
     @State private var confirmDelete = false
     let id: String
-    /// Show the state as text next to the icon (movie hero).
-    var wide = false
+    /// Drawn on a filled box (movie hero); the state shows by icon only.
+    var boxed = false
     var height: CGFloat = touchSize
     let start: () -> Void
 
@@ -184,14 +184,10 @@ struct DownloadButton: View {
             case .done?: confirmDelete = true
             }
         } label: {
-            HStack(spacing: 8) {
-                icon(item)
-                if wide { Text(label(item)).font(.system(size: 15, weight: .semibold)).lineLimit(1).fixedSize() }
-            }
+            icon(item)
             .foregroundStyle(item?.state == .done ? Theme.accent : item?.state == .failed ? Theme.live : Theme.text)
-            .padding(.horizontal, wide ? 16 : 0)
             .frame(minWidth: height, minHeight: height)
-            .background(RoundedRectangle(cornerRadius: 10).fill(wide ? Theme.raised : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 10).fill(boxed ? Theme.raised : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
