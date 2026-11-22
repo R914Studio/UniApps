@@ -1,0 +1,100 @@
+name: UniDown
+options:
+  bundleIdPrefix: com.r914studio
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ARCHS: arm64
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  UniDown:
+    type: application
+    platform: iOS
+    sources:
+      - path: UniDown
+    dependencies:
+      - framework: Python.xcframework
+        embed: true
+      - sdk: JavaScriptCore.framework
+      - sdk: Photos.framework
+      - sdk: AVFoundation.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.r914studio.unidown.iphone
+        PRODUCT_NAME: UniDown
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_OBJC_BRIDGING_HEADER: UniDown/Data/UniDown-Bridging-Header.h
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GCC_C_LANGUAGE_STANDARD: gnu11
+        CLANG_WARN_DOCUMENTATION_COMMENTS: NO
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: UniDown/Info.plist
+      properties:
+        CFBundleDisplayName: UNIDOWN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # Portrait only: the layout is built for a narrow, tall screen.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIRequiresFullScreen: true
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: false
+        UIAppFonts:
+          - Inter-Regular.ttf
+          - Inter-Medium.ttf
+          - Inter-SemiBold.ttf
+          - Inter-Bold.ttf
+          - SpaceGrotesk-Bold.ttf
+        NSPhotoLibraryAddUsageDescription: UNIDOWN saves the images and videos you download to your photo library.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.r914studio.unidown.iphone
+            CFBundleURLSchemes: [unidown]
+    postBuildScripts:
+      - name: Install Python runtime and UNIDOWN engine
+        script: |
+          set -e
+          bash "$PROJECT_DIR/scripts/install_python.sh"
+        basedOnDependencyAnalysis: false
+
+  UniDownTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: UniDownTests
+    dependencies:
+      - target: UniDown
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/UniDown.app/UniDown
+        BUNDLE_LOADER: $(TEST_HOST)
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  UniDown:
+    build:
+      targets:
+        UniDown: all
+        UniDownTests: [test]
+    test:
+      targets:
+        - UniDownTests
+      gatherCoverageData: false

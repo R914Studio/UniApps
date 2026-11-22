@@ -3,7 +3,7 @@
 Download videos and images from **public webpages, direct media links, TikTok, Instagram, Facebook, X (Twitter), Snapchat, YouTube and Pinterest**. No login needed.
 Paste a link and UNIDOWN checks it right away, then shows the videos and/or images it found. You can pick a quality, download single items, or grab everything as a ZIP.
 
-> **iPad app:** a native Swift version that works without the PC is in [`iPad-App/`](iPad-App/README.md). Everything else in this README is about the web version.
+> **iPad and iPhone apps:** native Swift versions that work without the PC are in [`iPad-App/`](iPad-App/README.md) and [`iPhone-App/`](iPhone-App/README.md) (portrait only). Everything else in this README is about the web version.
 
 ## Run
 

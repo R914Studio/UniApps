@@ -4,6 +4,7 @@ name: iPad app
 on:
   push:
     branches: [main]
+    paths: ["iPad-App/**", "app/**", ".github/workflows/ipad.yml"]
   workflow_dispatch:
 
 jobs:

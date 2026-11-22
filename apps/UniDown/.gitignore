@@ -10,4 +10,11 @@ iPad-App/Python.xcframework/
 iPad-App/UniDown.xcodeproj/
 iPad-App/UniDown/Info.plist
 iPad-App/iPad-Install/
+
+# iPhone app: generated / downloaded at build time
+iPhone-App/build/
+iPhone-App/Python.xcframework/
+iPhone-App/UniDown.xcodeproj/
+iPhone-App/UniDown/Info.plist
+iPhone-App/iPhone-Install/
 .DS_Store
