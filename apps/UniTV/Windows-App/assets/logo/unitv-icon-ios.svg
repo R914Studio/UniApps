@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- UniTV iOS app icon: same as unitv-icon.svg but full-bleed, because iOS rounds the corners itself. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#17634A"/>
+      <stop offset="1" stop-color="#0A2A20"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F6D365"/>
+      <stop offset="1" stop-color="#C9961E"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3FA57A"/>
+      <stop offset="1" stop-color="#1E6B4E"/>
+    </linearGradient>
+  </defs>
+
+  <!-- tile -->
+  <rect x="0" y="0" width="256" height="256" fill="url(#bg)"/>
+
+  <!-- TV antennas -->
+  <g stroke="#D4A72C" stroke-width="6" stroke-linecap="round" fill="none" opacity="0.55">
+    <path d="M128 60 L100 30"/>
+    <path d="M128 60 L156 30"/>
+  </g>
+  <g fill="#D4A72C" opacity="0.55">
+    <circle cx="100" cy="30" r="6"/>
+    <circle cx="156" cy="30" r="6"/>
+  </g>
+
+  <!-- play symbol inside the U -->
+  <path d="M114 100 Q110 98 110 103 V151 Q110 156 114 154 L152 131 Q156 128 152 125 Z" fill="url(#leaf)"/>
+
+  <!-- the U -->
+  <path d="M76 62 V140 A52 52 0 0 0 180 140 V62"
+        fill="none" stroke="url(#gold)" stroke-width="26" stroke-linecap="round"/>
+</svg>

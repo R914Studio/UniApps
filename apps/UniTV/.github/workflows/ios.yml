@@ -5,7 +5,7 @@ name: iPad app
 on:
   push:
     paths:
-      - "ios/**"
+      - "iPad-App/**"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 40
     defaults:
       run:
-        working-directory: ios
+        working-directory: iPad-App
     steps:
       - uses: actions/checkout@v4
 
@@ -49,7 +49,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log \
-            | grep -E "error:|warning: .*/ios/UNITV|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
+            | grep -E "error:|warning: .*/iPad-App/UNITV|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" build.log
 
       - name: Screenshots
@@ -87,19 +87,19 @@ jobs:
         if: always()
         with:
           name: screenshots
-          path: ios/screenshots
+          path: iPad-App/screenshots
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
           name: UNITV-ipa
-          path: ios/UNITV.ipa
+          path: iPad-App/UNITV.ipa
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: logs
           path: |
-            ios/build.log
-            ios/device.log
+            iPad-App/build.log
+            iPad-App/device.log
           if-no-files-found: ignore
