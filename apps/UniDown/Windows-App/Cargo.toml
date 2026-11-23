@@ -1,0 +1,33 @@
+[package]
+name = "unidown"
+version = "0.1.0"
+edition = "2021"
+description = "UniDown for Windows: download videos and images from public links"
+build = "build.rs"
+
+[dependencies]
+eframe = "0.31"
+ureq = { version = "2", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+url = "2"
+scraper = "0.20"
+html-escape = "0.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+arboard = "3"
+rfd = "0.15"
+ar-reshaper = "1.5.0"
+unicode-bidi = "0.3.18"
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+strip = true
+
+# Image decoding is slow without optimizations, even in dev builds.
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,16 @@
+# Pure-Python packages bundled into the iPhone app (always the latest release at
+# build time, like Web-App/run.bat updates yt-dlp / gallery-dl on every start).
+# Same stack as Web-App/requirements.txt minus the web server and ffmpeg.
+yt-dlp
+gallery-dl
+httpx
+httpcore
+h11
+anyio
+sniffio
+idna
+certifi
+requests
+urllib3
+charset-normalizer
+typing-extensions
