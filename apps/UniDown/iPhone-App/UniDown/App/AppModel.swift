@@ -11,7 +11,7 @@ enum ButtonState: Equatable {
     var isBusy: Bool { if case .busy = self { return true } else { return false } }
 }
 
-/// All app state (the native counterpart of static/app.js).
+/// All app state (the native counterpart of Web-App/static/app.js).
 @MainActor
 final class AppModel: ObservableObject {
     @Published var input = ""

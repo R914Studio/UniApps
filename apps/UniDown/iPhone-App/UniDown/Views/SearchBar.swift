@@ -59,21 +59,20 @@ struct SearchBar: View {
                     if model.isLoading {
                         ProgressView()
                             .progressViewStyle(.circular)
-                            .tint(.white)
+                            .tint(Theme.accentBright)
                             .controlSize(.small)
                     }
                 }
                 .font(Theme.inter(16, .semibold))
                 .frame(maxWidth: .infinity, minHeight: 50)
             }
-            .buttonStyle(GradientButtonStyle(fill: AnyShapeStyle(Theme.gradient)))
+            .buttonStyle(PrimaryButtonStyle())
             .disabled(model.isLoading)
         }
         .padding(8)
         .background(
             RoundedRectangle(cornerRadius: Theme.radius + 6, style: .continuous)
-                .fill(.ultraThinMaterial.opacity(0.35))
-                .background(RoundedRectangle(cornerRadius: Theme.radius + 6, style: .continuous).fill(Theme.panel))
+                .fill(Theme.panel)
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.radius + 6, style: .continuous)
@@ -112,28 +111,29 @@ struct GhostButtonStyle: ButtonStyle {
     }
 }
 
-/// .primary: gradient pill with press feedback.
-struct GradientButtonStyle: ButtonStyle {
-    var fill: AnyShapeStyle
-    var cornerRadius: CGFloat = Theme.radius
-    var outlined = false
+/// .primary: the UniView primary-action style. Raised green fill, gold
+/// outline and gold.bright label; gold.deep while pressed.
+struct PrimaryButtonStyle: ButtonStyle {
+    var fill: Color = Theme.panel2
+    var label: Color = Theme.accentBright
+    var outline: Color? = Theme.accent
+    var cornerRadius: CGFloat = 6
     @Environment(\.isEnabled) var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(.white)
+            .foregroundStyle(configuration.isPressed ? Theme.text : label)
             .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fill)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(configuration.isPressed ? Theme.accentDeep : fill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(outlined ? Theme.border : .clear, lineWidth: 1)
+                    .stroke(outline ?? .clear, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .brightness(configuration.isPressed ? 0.06 : 0)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .saturation(isEnabled ? 1 : 0.6)
-            .opacity(isEnabled ? 1 : 0.85)
+            .opacity(isEnabled ? 1 : 0.6)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
             .contentShape(Rectangle())
     }

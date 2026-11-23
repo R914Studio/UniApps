@@ -1,6 +1,6 @@
 # UNIDOWN for iPad (native app)
 
-This folder contains the **native iPad version** of UNIDOWN, written in Swift/SwiftUI. The web version lives in the repository root (`app/`, `static/`, `run.bat`). Nothing in this folder affects it.
+This folder contains the **native iPad version** of UNIDOWN, written in Swift/SwiftUI. The web version lives in [`../Web-App`](../Web-App/README.md). Nothing in this folder affects it.
 
 The iPad app works on its own: it doesn't need the PC server or Tailscale.
 
@@ -8,9 +8,9 @@ The iPad app works on its own: it doesn't need the PC server or Tailscale.
 
 | Part | Web version | iPad version |
 |---|---|---|
-| UI | `static/` HTML/CSS/JS | SwiftUI (`UniDown/Views`), same layout and colours |
-| Extraction | `app/extractors.py`, `app/web_media.py` | **The same files.** They're copied into the app at build time and run in an embedded Python 3.14 |
-| Server API | `app/main.py` (FastAPI) | `python/unidown_bridge.py`, called from Swift through `UniDown/Data/PythonBridge.c` |
+| UI | `Web-App/static/` HTML/CSS/JS | SwiftUI (`UniDown/Views`), same layout and colours |
+| Extraction | `Web-App/app/extractors.py`, `Web-App/app/web_media.py` | **The same files.** They're copied into the app at build time and run in an embedded Python 3.14 |
+| Server API | `Web-App/app/main.py` (FastAPI) | `python/unidown_bridge.py`, called from Swift through `UniDown/Data/PythonBridge.c` |
 | yt-dlp / gallery-dl | pip, updated on start | Bundled. The latest versions are installed at every build |
 | YouTube JS challenges | Node.js | Apple JavaScriptCore |
 | Merging video + audio, iOS conversion | ffmpeg | AVFoundation (`UniDown/Data/MediaMerger.swift`) |

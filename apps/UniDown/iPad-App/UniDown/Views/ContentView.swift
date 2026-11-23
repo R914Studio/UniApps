@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The single UNIDOWN screen: logo, link box, status, results (mirrors static/index.html).
+/// The single UNIDOWN screen: logo, link box, status, results (mirrors Web-App/static/index.html).
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
 
@@ -20,7 +20,7 @@ struct ContentView: View {
 
                             Text(model.status.isEmpty ? " " : model.status)
                                 .font(Theme.inter(14.7))
-                                .foregroundStyle(model.statusIsError ? Theme.danger : Theme.muted)
+                                .foregroundStyle(model.statusIsError ? Theme.accentBright : Theme.muted)
                                 .multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity, minHeight: 22)
                                 .padding(.top, 8)
@@ -63,41 +63,12 @@ struct ContentView: View {
     }
 }
 
-/// Three slowly floating, blurred colour orbs (the .bg / .orb layer).
+/// The page background: flat bg.canvas, as in UniView (no colour orbs).
 struct BackgroundView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drift = false
-
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .topLeading) {
-                Theme.bg
-                orb(Theme.accent, size: 520, opacity: 0.35)
-                    .position(x: -120 + 260, y: -160 + 260)
-                    .offset(drift ? CGSize(width: 40, height: 30) : .zero)
-                    .scaleEffect(drift ? 1.08 : 1)
-                orb(Theme.accent2, size: 460, opacity: 0.35)
-                    .position(x: geo.size.width + 100 - 230, y: geo.size.height + 180 - 230)
-                    .offset(drift ? .zero : CGSize(width: 40, height: 30))
-                orb(Theme.accent3, size: 340, opacity: 0.18)
-                    .position(x: geo.size.width * 0.55 + 170, y: geo.size.height * 0.40 + 170)
-                    .offset(drift ? CGSize(width: 20, height: 15) : CGSize(width: -20, height: -15))
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .onAppear {
-            guard !reduceMotion, !LaunchOptions.isDemo else { return }
-            withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) { drift = true }
-        }
-    }
-
-    private func orb(_ color: Color, size: CGFloat, opacity: Double) -> some View {
-        Circle()
-            .fill(color)
-            .frame(width: size, height: size)
-            .blur(radius: 90)
-            .opacity(opacity)
+        Theme.bg
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 }
 

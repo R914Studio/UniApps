@@ -1,10 +1,10 @@
 name: iPad app
 
-# Builds the native iPad app in iPad-App/ (the web app in app/ + static/ is untouched).
+# Builds the native iPad app in iPad-App/ (the web app in Web-App/ is untouched).
 on:
   push:
     branches: [main]
-    paths: ["iPad-App/**", "app/**", ".github/workflows/ipad.yml"]
+    paths: ["iPad-App/**", "Web-App/app/**", ".github/workflows/ipad.yml"]
   workflow_dispatch:
 
 jobs:

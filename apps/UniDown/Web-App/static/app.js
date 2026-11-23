@@ -16,14 +16,14 @@
   const tpl = $("#cardTpl");
 
   const PLATFORMS = {
-    tiktok: { name: "TikTok", color: "var(--tiktok)", re: /(^|\.)tiktok\.com$/ },
-    instagram: { name: "Instagram", color: "var(--instagram)", re: /(^|\.)(instagram\.com|instagr\.am)$/ },
-    facebook: { name: "Facebook", color: "var(--facebook)", re: /(^|\.)(facebook\.com|fb\.watch|fb\.com|fb\.me)$/ },
-    x: { name: "X", color: "var(--x)", re: /(^|\.)(x\.com|twitter\.com|t\.co|fxtwitter\.com|vxtwitter\.com|fixupx\.com)$/ },
-    snapchat: { name: "Snapchat", color: "var(--snapchat)", re: /(^|\.)snapchat\.com$/ },
-    youtube: { name: "YouTube", color: "var(--youtube)", re: /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/ },
-    pinterest: { name: "Pinterest", color: "var(--pinterest)", re: /(^|\.)(pinterest\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})|pin\.it)$/ },
-    web: { name: "Website", color: "#7c5cff", re: /$^/ },
+    tiktok: { name: "TikTok", re: /(^|\.)tiktok\.com$/ },
+    instagram: { name: "Instagram", re: /(^|\.)(instagram\.com|instagr\.am)$/ },
+    facebook: { name: "Facebook", re: /(^|\.)(facebook\.com|fb\.watch|fb\.com|fb\.me)$/ },
+    x: { name: "X", re: /(^|\.)(x\.com|twitter\.com|t\.co|fxtwitter\.com|vxtwitter\.com|fixupx\.com)$/ },
+    snapchat: { name: "Snapchat", re: /(^|\.)snapchat\.com$/ },
+    youtube: { name: "YouTube", re: /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/ },
+    pinterest: { name: "Pinterest", re: /(^|\.)(pinterest\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})|pin\.it)$/ },
+    web: { name: "Website", re: /$^/ },
   };
 
   let current = null; // last analyze response
@@ -132,7 +132,6 @@
     const p = PLATFORMS[data.platform];
     const badge = $("#rPlatform");
     badge.textContent = p ? p.name : data.platform;
-    badge.style.setProperty("--pc", p ? p.color : "");
     $("#rTitle").textContent = data.title;
     $("#rAuthor").textContent = data.author ? `by ${data.author}` : "";
 

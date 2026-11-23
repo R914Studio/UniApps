@@ -7,7 +7,7 @@ This folder contains the **native iPhone version** of UNIDOWN, written in Swift/
 - results in two columns, with compact cards (size, quality menu, **Save**);
 - bulk buttons stacked full width under the title.
 
-The web version lives in the repository root (`app/`, `static/`, `run.bat`) and the iPad version in `iPad-App/`. Nothing in this folder affects either of them.
+The web version lives in [`../Web-App`](../Web-App/README.md) and the iPad version in `iPad-App/`. Nothing in this folder affects either of them.
 
 The app works on its own: it doesn't need the PC server or Tailscale. It uses the bundle ID `com.r914studio.unidown.iphone`, so it doesn't clash with the iPad app.
 
@@ -18,7 +18,7 @@ Same engine as the iPad app:
 | Part | How |
 |---|---|
 | UI | SwiftUI (`UniDown/Views`), same colours and fonts as the web app |
-| Extraction | The web app's `app/extractors.py` and `app/web_media.py`, copied in at build time and run in an embedded Python 3.14 |
+| Extraction | The web app's `Web-App/app/extractors.py` and `Web-App/app/web_media.py`, copied in at build time and run in an embedded Python 3.14 |
 | Bridge | `python/unidown_bridge.py`, called from Swift through `UniDown/Data/PythonBridge.c` |
 | YouTube JS challenges | Apple JavaScriptCore |
 | Merging video + audio | AVFoundation (`UniDown/Data/MediaMerger.swift`) |

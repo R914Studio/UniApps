@@ -1,5 +1,6 @@
-"""Draw the UNIDOWN app icon at 1024x1024 (same design as static/icons/apple-touch-icon.png:
-a glowing gradient ring with a download arrow on a dark background)."""
+"""Draw the UNIDOWN app icon at 1024x1024 (same design as Web-App/static/icons/apple-touch-icon.png:
+a glowing ring with a download arrow). Colours follow the UniApps design language
+(UniView is the reference): dark-green tile gradient, gold ring and arrow."""
 
 import sys
 
@@ -8,19 +9,29 @@ from PIL import Image, ImageDraw, ImageFilter
 SIZE = 1024
 SS = 3  # supersampling for smooth edges
 S = SIZE * SS
-BG = (17, 16, 27)
-C1 = (178, 92, 255)  # between --accent and --accent-2
-C2 = (255, 79, 205)  # --accent-2
+TILE = ((0x17, 0x63, 0x4A), (0x0A, 0x2A, 0x20))  # top-left -> bottom-right
+GOLD = ((0xF6, 0xD3, 0x65), (0xC9, 0x96, 0x1E))  # top -> bottom
 
 
-def gradient() -> Image.Image:
-    """Diagonal gradient accent -> accent-2 (top-left to bottom-right)."""
+def blend(a, b, t):
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def tile() -> Image.Image:
+    """Diagonal tile gradient, top-left to bottom-right."""
     small = Image.new("RGB", (256, 256))
     px = small.load()
     for y in range(256):
         for x in range(256):
-            t = min(1.0, max(0.0, (x + y) / 510 * 1.15 - 0.05))
-            px[x, y] = tuple(round(a + (b - a) * t) for a, b in zip(C1, C2))
+            px[x, y] = blend(*TILE, (x + y) / 510)
+    return small.resize((S, S), Image.BICUBIC)
+
+
+def gradient() -> Image.Image:
+    """Vertical gold gradient, top to bottom."""
+    small = Image.new("RGB", (1, 256))
+    for y in range(256):
+        small.putpixel((0, y), blend(*GOLD, y / 255))
     return small.resize((S, S), Image.BICUBIC)
 
 
@@ -48,9 +59,9 @@ def shape_mask() -> Image.Image:
 def main(out: str) -> None:
     grad = gradient()
     mask = shape_mask()
-    img = Image.new("RGB", (S, S), BG)
+    img = tile()
     # soft glow underneath
-    glow_mask = mask.filter(ImageFilter.GaussianBlur(38 * SS)).point(lambda v: int(v * 0.75))
+    glow_mask = mask.filter(ImageFilter.GaussianBlur(38 * SS)).point(lambda v: int(v * 0.45))
     img.paste(grad, (0, 0), glow_mask)
     img.paste(grad, (0, 0), mask)
     img.resize((SIZE, SIZE), Image.LANCZOS).save(out, "PNG")

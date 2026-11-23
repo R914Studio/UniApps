@@ -1,6 +1,6 @@
 # Pure-Python packages bundled into the iPad app (always the latest release at
-# build time, like run.bat updates yt-dlp / gallery-dl on every start).
-# Same stack as requirements.txt minus the web server and ffmpeg.
+# build time, like Web-App/run.bat updates yt-dlp / gallery-dl on every start).
+# Same stack as Web-App/requirements.txt minus the web server and ffmpeg.
 yt-dlp
 gallery-dl
 httpx

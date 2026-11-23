@@ -108,7 +108,7 @@ struct ResultsView: View {
         } label: {
             Text(label)
                 .font(Theme.inter(14, .medium))
-                .foregroundStyle(selected ? Theme.text : Theme.muted)
+                .foregroundStyle(selected ? Theme.accentBright : Theme.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .padding(.horizontal, 6)
@@ -119,7 +119,7 @@ struct ResultsView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(selected ? Theme.border : .clear, lineWidth: 1)
+                        .stroke(selected ? Theme.accent : .clear, lineWidth: 1.5)
                 )
                 .contentShape(Rectangle())
         }
@@ -143,7 +143,7 @@ struct MediaCard: View {
                     Text(item.isVideo ? "▶ VIDEO" : "IMAGE")
                         .font(Theme.inter(10.5, .semibold))
                         .tracking(0.7)
-                        .foregroundStyle(item.isVideo ? Color(hex: 0xB9A8FF) : Color(hex: 0xFFD59A))
+                        .foregroundStyle(item.isVideo ? Theme.accentBright : Theme.text)
                         .modifier(PillBadge())
                         .padding(8)
                 }
@@ -224,7 +224,7 @@ struct PillBadge: ViewModifier {
         content
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.black.opacity(0.6)))
+            .background(Capsule().fill(Theme.panel.opacity(0.85)))
             .background(Capsule().fill(.ultraThinMaterial.opacity(0.4)))
     }
 }

@@ -4,7 +4,7 @@ name: iPhone app
 on:
   push:
     branches: [main]
-    paths: ["iPhone-App/**", "app/**", ".github/workflows/iphone.yml"]
+    paths: ["iPhone-App/**", "Web-App/app/**", ".github/workflows/iphone.yml"]
   workflow_dispatch:
 
 jobs:

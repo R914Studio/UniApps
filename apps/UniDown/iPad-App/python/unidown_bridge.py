@@ -1,6 +1,6 @@
 """Bridge between the native iPad app (Swift) and UNIDOWN's Python extractors.
 
-This plays the role of app/main.py on the PC: it calls the very same
+This plays the role of Web-App/app/main.py on the PC: it calls the very same
 `app.extractors` / `app.web_media` code, keeps analyzed results behind opaque
 tokens and downloads the chosen media. Swift calls the functions below through
 the C bridge (PythonBridge.c). Every function takes one string and returns a

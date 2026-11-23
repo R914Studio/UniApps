@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>UNIDOWN · Universal Video & Image Downloader</title>
   <meta name="description" content="Find and download images and videos from public webpages and social media links." />
-  <meta name="theme-color" content="#0b0b14" />
+  <meta name="theme-color" content="#0A1F19" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <!-- Safari "Add to Home Screen" icon and label -->
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -13,36 +13,33 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=5" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
 </head>
 <body>
-  <div class="bg" aria-hidden="true">
-    <span class="orb orb-1"></span><span class="orb orb-2"></span><span class="orb orb-3"></span>
-  </div>
-
   <main class="wrap">
     <header class="hero">
       <h1 class="logo" aria-label="UNIDOWN">
         <svg class="logo-svg" viewBox="-4 0 532 120" role="img" aria-hidden="true">
           <defs>
-            <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#7c5cff" />
-              <stop offset="50%" stop-color="#ff4fd8" />
-              <stop offset="100%" stop-color="#ffb84f" />
+            <!-- UniApps logo gold. "UNI" and the download "O" are gold, the rest ivory. -->
+            <linearGradient id="lg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#F6D365" />
+              <stop offset="100%" stop-color="#C9961E" />
             </linearGradient>
             <filter id="glow" x="-20%" y="-50%" width="140%" height="200%">
               <feGaussianBlur stdDeviation="6" result="b" />
+              <feComponentTransfer in="b" result="b"><feFuncA type="linear" slope="0.5" /></feComponentTransfer>
               <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
             </filter>
           </defs>
           <g filter="url(#glow)" fill="url(#lg)" font-family="'Space Grotesk', 'Inter', sans-serif" font-weight="700" font-size="104" letter-spacing="2">
-            <text x="0" y="96">UNID</text>
+            <text x="0" y="96">UNI<tspan fill="#F3EBD3">D</tspan></text>
             <!-- the "O" is a download button -->
             <g transform="translate(300 58)">
               <circle r="42" fill="none" stroke="url(#lg)" stroke-width="15" />
               <path d="M0 -20 V14 M-14 1 L0 15 L14 1" fill="none" stroke="url(#lg)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
             </g>
-            <text x="352" y="96">WN</text>
+            <text x="352" y="96" fill="#F3EBD3">WN</text>
           </g>
         </svg>
       </h1>
@@ -107,6 +104,6 @@
     </article>
   </template>
 
-  <script src="/app.js?v=6" defer></script>
+  <script src="/app.js?v=7" defer></script>
 </body>
 </html>

@@ -44,7 +44,7 @@ PYTHON_VER=$(ls -1 "$APP/python/lib" | grep -E '^python3\.[0-9]+$')
 echo "Installing UNIDOWN engine"
 rm -rf "$APP/app"
 mkdir -p "$APP/app/app"
-cp "$REPO/app/__init__.py" "$REPO/app/extractors.py" "$REPO/app/web_media.py" "$APP/app/app/"
+cp "$REPO/Web-App/app/__init__.py" "$REPO/Web-App/app/extractors.py" "$REPO/Web-App/app/web_media.py" "$APP/app/app/"
 cp "$PROJECT_DIR/python/unidown_bridge.py" "$APP/app/"
 
 # --- 3. Pure-Python packages (yt-dlp, gallery-dl, httpx, requests, ...) ---

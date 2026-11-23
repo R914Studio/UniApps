@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The .dl button: gradient (or outline) with a bottom progress bar, plus
-/// green "Saved ✓" and red "Failed, retry" states.
+/// The .dl button: primary style (or plain raised) with a bottom progress
+/// bar, plus "Saved ✓" (gold.deep) and "Failed, retry" (gold-outlined) states.
 struct DownloadButton: View {
     enum Style { case card, outline }
 
@@ -23,7 +23,7 @@ struct DownloadButton: View {
                 .overlay(alignment: .bottom) { progressBar }
                 .contentTransition(.numericText())
         }
-        .buttonStyle(GradientButtonStyle(fill: fill, cornerRadius: 12, outlined: style == .outline && state == .idle))
+        .buttonStyle(look)
         .disabled(state.isBusy)
         .animation(.easeOut(duration: 0.2), value: state)
         .accessibilityValue(state.isBusy ? label : "")
@@ -37,12 +37,12 @@ struct DownloadButton: View {
         }
     }
 
-    private var fill: AnyShapeStyle {
+    private var look: PrimaryButtonStyle {
         switch state {
-        case .done: return AnyShapeStyle(Theme.success)
-        case .failed: return AnyShapeStyle(Theme.failure)
+        case .done: return PrimaryButtonStyle(fill: Theme.accentDeep, label: Theme.text, outline: nil)
+        case .failed: return PrimaryButtonStyle(fill: Theme.panel2, label: Theme.accentBright, outline: Theme.accentDeep)
         case .idle, .busy:
-            return style == .card ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Theme.panel2)
+            return style == .card ? PrimaryButtonStyle() : PrimaryButtonStyle(label: Theme.text, outline: nil)
         }
     }
 
@@ -51,14 +51,14 @@ struct DownloadButton: View {
         if case let .busy(_, fraction) = state {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Rectangle().fill(Color.white.opacity(0.15))
+                    Rectangle().fill(Theme.bg.opacity(0.4))
                     if let fraction {
-                        Rectangle().fill(Color.white)
+                        Rectangle().fill(Theme.accentBright)
                             .frame(width: g.size.width * fraction)
                             .animation(.easeOut(duration: 0.2), value: fraction)
                     } else {
                         // indeterminate: a 35% bar sweeping across
-                        Rectangle().fill(Color.white)
+                        Rectangle().fill(Theme.accentBright)
                             .frame(width: g.size.width * 0.35)
                             .offset(x: sweep ? g.size.width : -g.size.width * 0.35)
                             .onAppear {

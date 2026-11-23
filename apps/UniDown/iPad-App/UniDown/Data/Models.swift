@@ -74,7 +74,7 @@ enum MediaFilter: String, CaseIterable {
     case all, video, image
 }
 
-// MARK: - Platforms (mirrors PLATFORMS in static/app.js)
+// MARK: - Platforms (mirrors PLATFORMS in Web-App/static/app.js)
 
 struct PlatformInfo {
     let key: String
@@ -84,13 +84,13 @@ struct PlatformInfo {
 
 enum Platforms {
     private static let table: [(PlatformInfo, String)] = [
-        (PlatformInfo(key: "tiktok", name: "TikTok", color: Theme.tiktok), #"(^|\.)tiktok\.com$"#),
-        (PlatformInfo(key: "instagram", name: "Instagram", color: Theme.instagram), #"(^|\.)(instagram\.com|instagr\.am)$"#),
-        (PlatformInfo(key: "facebook", name: "Facebook", color: Theme.facebook), #"(^|\.)(facebook\.com|fb\.watch|fb\.com|fb\.me)$"#),
-        (PlatformInfo(key: "x", name: "X", color: Theme.x), #"(^|\.)(x\.com|twitter\.com|t\.co|fxtwitter\.com|vxtwitter\.com|fixupx\.com)$"#),
-        (PlatformInfo(key: "snapchat", name: "Snapchat", color: Theme.snapchat), #"(^|\.)snapchat\.com$"#),
-        (PlatformInfo(key: "youtube", name: "YouTube", color: Theme.youtube), #"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$"#),
-        (PlatformInfo(key: "pinterest", name: "Pinterest", color: Theme.pinterest), #"(^|\.)(pinterest\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})|pin\.it)$"#),
+        (PlatformInfo(key: "tiktok", name: "TikTok", color: Theme.accent), #"(^|\.)tiktok\.com$"#),
+        (PlatformInfo(key: "instagram", name: "Instagram", color: Theme.accent), #"(^|\.)(instagram\.com|instagr\.am)$"#),
+        (PlatformInfo(key: "facebook", name: "Facebook", color: Theme.accent), #"(^|\.)(facebook\.com|fb\.watch|fb\.com|fb\.me)$"#),
+        (PlatformInfo(key: "x", name: "X", color: Theme.accent), #"(^|\.)(x\.com|twitter\.com|t\.co|fxtwitter\.com|vxtwitter\.com|fixupx\.com)$"#),
+        (PlatformInfo(key: "snapchat", name: "Snapchat", color: Theme.accent), #"(^|\.)snapchat\.com$"#),
+        (PlatformInfo(key: "youtube", name: "YouTube", color: Theme.accent), #"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$"#),
+        (PlatformInfo(key: "pinterest", name: "Pinterest", color: Theme.accent), #"(^|\.)(pinterest\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})|pin\.it)$"#),
     ]
 
     static let all: [(PlatformInfo, NSRegularExpression)] = table.map { entry in
@@ -109,7 +109,7 @@ enum Platforms {
     }
 }
 
-// MARK: - Link helpers (mirrors extractUrl / detect in static/app.js)
+// MARK: - Link helpers (mirrors extractUrl / detect in Web-App/static/app.js)
 
 enum LinkText {
     private static let urlPattern = try! NSRegularExpression(pattern: #"https?://\S+"#)
