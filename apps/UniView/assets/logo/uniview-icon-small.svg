@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Simplified variant for 16–32 px: no corner marks, flat colors, heavier U -->
+  <defs>
+    <clipPath id="bowl">
+      <path d="M94 30 V140 A34 34 0 0 0 162 140 V30 Z"/>
+    </clipPath>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="48" fill="#0F4A37"/>
+  <g clip-path="url(#bowl)">
+    <circle cx="140" cy="100" r="16" fill="#F2C94C"/>
+    <path d="M80 200 L112 146 L128 166 L146 136 L184 200 Z" fill="#3FA57A"/>
+  </g>
+  <path d="M64 48 V140 A64 64 0 0 0 192 140 V48"
+        fill="none" stroke="#E2B53A" stroke-width="36" stroke-linecap="round"/>
+</svg>

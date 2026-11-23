@@ -1,16 +1,16 @@
 # Builds the iPad app on a cloud Mac: runs the tests, takes screenshots on
 # an iPad simulator, and packages an unsigned UNITV.ipa for Sideloadly.
-name: iPad app
+name: UniTV iPad app
 
 on:
   push:
     paths:
-      - "iPad-App/**"
-      - ".github/workflows/ios.yml"
+      - "apps/UniTV/iPad-App/**"
+      - ".github/workflows/unitv-ipad.yml"
   workflow_dispatch:
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: unitv-ipad-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 40
     defaults:
       run:
-        working-directory: iPad-App
+        working-directory: apps/UniTV/iPad-App
     steps:
       - uses: actions/checkout@v4
 
@@ -86,20 +86,20 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshots
-          path: iPad-App/screenshots
+          name: unitv-screenshots
+          path: apps/UniTV/iPad-App/screenshots
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
           name: UNITV-ipa
-          path: iPad-App/UNITV.ipa
+          path: apps/UniTV/iPad-App/UNITV.ipa
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: logs
+          name: unitv-logs
           path: |
-            iPad-App/build.log
-            iPad-App/device.log
+            apps/UniTV/iPad-App/build.log
+            apps/UniTV/iPad-App/device.log
           if-no-files-found: ignore

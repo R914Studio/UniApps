@@ -24,7 +24,7 @@ The app's logo and icons are drawn from the SVGs in `Windows-App/assets/logo/` b
 
 ## iPad app
 
-The Xcode project is described in `iPad-App/project.yml` (XcodeGen) and built on a cloud Mac by `.github/workflows/ios.yml`, which runs the tests, takes screenshots and packages an unsigned `UNITV.ipa`. Install it with Sideloadly; downloaded IPAs go in `iPad-App/iPad-Install/` (not in git).
+The Xcode project is described in `iPad-App/project.yml` (XcodeGen) and built on a cloud Mac by `.github/workflows/unitv-ipad.yml` (at the top of UniApps), which runs the tests, takes screenshots and packages an unsigned `UNITV.ipa`. Install it with Sideloadly; downloaded IPAs go in `iPad-App/iPad-Install/` (not in git).
 
 `iPad-App/Swift-Playgrounds-Test/` holds the first connection test made with Swift Playgrounds.
 
@@ -32,4 +32,3 @@ The Xcode project is described in `iPad-App/project.yml` (XcodeGen) and built on
 
 - `docs/`: how the iPad app is built and tested
 - `ref/`: reference screenshots of the screen designs
-- `.github/workflows/`: builds the iPad app

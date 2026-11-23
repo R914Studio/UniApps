@@ -1,5 +1,5 @@
 # The iPad app's Xcode project, described for XcodeGen. The cloud Mac turns
-# this into UNITV.xcodeproj on every build (see ../.github/workflows/ios.yml),
+# this into UNITV.xcodeproj on every build (see .github/workflows/unitv-ipad.yml at the top of UniApps),
 # so there is no .xcodeproj in the repo.
 name: UNITV
 options:

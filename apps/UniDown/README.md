@@ -26,4 +26,5 @@ Then open <http://localhost:8001>. See [`Web-App/README.md`](Web-App/README.md) 
 ## Other folders
 
 - `docs/`: build notes
-- `.github/workflows/`: builds the iPad and iPhone apps
+
+The iPad and iPhone apps are built by `.github/workflows/unidown-ipad.yml` and `unidown-iphone.yml` at the top of UniApps.

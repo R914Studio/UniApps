@@ -1,10 +1,10 @@
-name: iPhone app
+name: UniDown iPad app
 
-# Builds the native iPhone app in iPhone-App/ (portrait only; the web app and iPad app are untouched).
+# Builds UniDown's native iPad app in apps/UniDown/iPad-App/ (the web app in Web-App/ is untouched).
 on:
   push:
     branches: [main]
-    paths: ["iPhone-App/**", "Web-App/app/**", ".github/workflows/iphone.yml"]
+    paths: ["apps/UniDown/iPad-App/**", "apps/UniDown/Web-App/app/**", ".github/workflows/unidown-ipad.yml"]
   workflow_dispatch:
 
 jobs:
@@ -14,7 +14,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: iPhone-App
+        working-directory: apps/UniDown/iPad-App
     steps:
       - uses: actions/checkout@v4
 
@@ -55,9 +55,9 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           devices = [d for runtime, ds in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in ds]
-          preferred = [d for d in devices if d["name"] == "iPhone 16 Pro"]
-          phones = preferred or [d for d in devices if d["name"].startswith("iPhone") and d["name"].endswith(" Pro")] or [d for d in devices if "iPhone" in d["name"]]
-          print(phones[-1]["udid"] if phones else "")')
+          preferred = [d for d in devices if d["name"] == "iPad Pro 13-inch (M4)"]
+          ipads = preferred or [d for d in devices if d["name"].startswith("iPad Pro")] or [d for d in devices if "iPad" in d["name"]]
+          print(ipads[-1]["udid"] if ipads else "")')
           echo "Using simulator $UDID"
           test -n "$UDID"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
@@ -81,22 +81,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: UniDown-iPhone-ipa
-          path: iPhone-App/build/UniDown.ipa
+          name: UniDown-ipa
+          path: apps/UniDown/iPad-App/build/UniDown.ipa
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: iphone-screenshots
-          path: iPhone-App/build/screenshots
+          name: unidown-ipad-screenshots
+          path: apps/UniDown/iPad-App/build/screenshots
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: iphone-logs
+          name: unidown-ipad-logs
           path: |
-            iPhone-App/build/*.log
-            iPhone-App/build/smoke.json
+            apps/UniDown/iPad-App/build/*.log
+            apps/UniDown/iPad-App/build/smoke.json
           if-no-files-found: ignore

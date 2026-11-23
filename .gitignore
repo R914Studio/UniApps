@@ -1,0 +1,5 @@
+# Each app has its own .gitignore inside its folder; these apply everywhere.
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
