@@ -86,7 +86,9 @@ def logo(scale=2):
 
 
 def icon(size=1024):
-    """Ring and arrow (geometry from iPad-App/scripts/make_icon.py) on a rounded tile."""
+    """Ring and arrow on a rounded tile: option A "Bigger ring" (2026-11-23), the
+    gold filling the tile like UniTV's and UniSafe's symbols. Units are the
+    256-pt tile: ring radius 80, stroke 20 (like UniSafe's shackle); arrow stroke 18."""
     S = size
     tile_mask = Image.new("L", (S, S), 0)
     m = S / 256
@@ -94,27 +96,25 @@ def icon(size=1024):
     out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     out.paste(diagonal((S, S), TILE), (0, 0), tile_mask)
 
-    k = 240 / 1024 * m  # the iPad icon is full-bleed 1024; fit it in the tile
     c = S / 2
     shape = Image.new("L", (S, S), 0)
     d = ImageDraw.Draw(shape)
-    r, w = 262 * k, 74 * k
+    r, w = 80 * m, 20 * m
     d.ellipse((c - r - w / 2, c - r - w / 2, c + r + w / 2, c + r + w / 2), fill=255)
     d.ellipse((c - r + w / 2, c - r + w / 2, c + r - w / 2, c + r - w / 2), fill=0)
-    lw = 72 * k
-    top, bottom, arm = c - 175 * k, c + 135 * k, 122 * k
+    lw = 18 * m
 
     def line(p, q):
         d.line([p, q], fill=255, width=round(lw))
         for x, y in (p, q):
             d.ellipse((x - lw / 2, y - lw / 2, x + lw / 2, y + lw / 2), fill=255)
 
-    line((c, top), (c, bottom))
-    line((c - arm, bottom - arm), (c, bottom))
-    line((c + arm, bottom - arm), (c, bottom))
+    line((c, c - 50 * m), (c, c + 36 * m))  # shaft
+    line((c - 34 * m, c + 4 * m), (c, c + 38 * m))  # arrow head
+    line((c + 34 * m, c + 4 * m), (c, c + 38 * m))
 
-    gold = vertical((S, S), GOLD, c - r, c + r)
-    glow_mask = shape.filter(ImageFilter.GaussianBlur(10 * m)).point(lambda v: int(v * 0.45))
+    gold = vertical((S, S), GOLD, c - r - w / 2, c + r + w / 2)
+    glow_mask = shape.filter(ImageFilter.GaussianBlur(6 * m)).point(lambda v: int(v * 0.45))
     glow_mask = Image.composite(glow_mask, Image.new("L", (S, S), 0), tile_mask)
     out.paste(gold, (0, 0), glow_mask)
     out.paste(gold, (0, 0), shape)

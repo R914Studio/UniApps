@@ -36,23 +36,25 @@ def gradient() -> Image.Image:
 
 
 def shape_mask() -> Image.Image:
+    """Ring and arrow, option A "Bigger ring" (2026-11-23): the same
+    proportions as the Windows icon, on a full-bleed tile (iOS rounds it)."""
     m = Image.new("L", (S, S), 0)
     d = ImageDraw.Draw(m)
     c = S / 2
-    r, w = 262 * SS, 74 * SS
+    f = SIZE / 240 * SS  # the Windows icon's 240-pt tile, stretched to full bleed
+    r, w = 80 * f, 20 * f
     d.ellipse([c - r - w / 2, c - r - w / 2, c + r + w / 2, c + r + w / 2], fill=255)
     d.ellipse([c - r + w / 2, c - r + w / 2, c + r - w / 2, c + r - w / 2], fill=0)
-    lw = 72 * SS
-    top, bottom, arm = c - 175 * SS, c + 135 * SS, 122 * SS
+    lw = 18 * f
 
     def line(p, q):
-        d.line([p, q], fill=255, width=lw)
+        d.line([p, q], fill=255, width=round(lw))
         for x, y in (p, q):
             d.ellipse([x - lw / 2, y - lw / 2, x + lw / 2, y + lw / 2], fill=255)
 
-    line((c, top), (c, bottom))
-    line((c - arm, bottom - arm), (c, bottom))
-    line((c + arm, bottom - arm), (c, bottom))
+    line((c, c - 50 * f), (c, c + 36 * f))  # shaft
+    line((c - 34 * f, c + 4 * f), (c, c + 38 * f))  # arrow head
+    line((c + 34 * f, c + 4 * f), (c, c + 38 * f))
     return m
 
 
@@ -61,7 +63,7 @@ def main(out: str) -> None:
     mask = shape_mask()
     img = tile()
     # soft glow underneath
-    glow_mask = mask.filter(ImageFilter.GaussianBlur(38 * SS)).point(lambda v: int(v * 0.45))
+    glow_mask = mask.filter(ImageFilter.GaussianBlur(24 * SS)).point(lambda v: int(v * 0.45))
     img.paste(grad, (0, 0), glow_mask)
     img.paste(grad, (0, 0), mask)
     img.resize((SIZE, SIZE), Image.LANCZOS).save(out, "PNG")

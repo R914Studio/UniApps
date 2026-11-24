@@ -10,6 +10,7 @@
     </linearGradient>
   </defs>
   <rect width="64" height="64" rx="16" fill="url(#t)"/>
-  <circle cx="32" cy="32" r="20" fill="none" stroke="url(#g)" stroke-width="7"/>
-  <path d="M32 21v17M25 31l7 7 7-7" fill="none" stroke="url(#g)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Option A "Bigger ring": the Windows icon's proportions on a 64-pt tile -->
+  <circle cx="32" cy="32" r="21.3" fill="none" stroke="url(#g)" stroke-width="5.3"/>
+  <path d="M32 18.7V41.6M22.9 33.1L32 42.1L41.1 33.1" fill="none" stroke="url(#g)" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
