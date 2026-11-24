@@ -11,7 +11,7 @@ and each version of an app (Windows, web, iPad, iPhone) in its own folder inside
 | **UniDown** | Download videos and images from public links and social media | Python (FastAPI), Swift (iPad, iPhone) | In development | `apps/UniDown` |
 | **UniView** | Fast, fully offline image viewer | Rust | Early development | `apps/UniView` |
 | **UniErase** | _To be described_ | — | Planned | `apps/UniErase` |
-| **UniSafe** | _To be described_ | — | Planned | `apps/UniSafe` |
+| **UniSafe** | Encrypted protected folder: two hidden safes, a wipe password, a virtual drive | Rust (Windows) | In development | `apps/UniSafe` |
 
 Status values: **Planned** → **Early development** → **In development** → **Released**.
 When an app changes status, update this table. Don't move its folder.

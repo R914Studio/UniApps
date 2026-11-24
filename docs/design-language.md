@@ -143,6 +143,8 @@ Fonts:
 - **Rust/egui apps:** egui's built-in **Ubuntu Light** for UI text, with the bundled **Hack** font as fallback for arrows and symbols and for monospace.
 - **Logo and wordmark:** Segoe UI (or Inter) semibold, letter-spacing −1. The tagline under the name is uppercase, 24 px, `text.muted`, letter-spacing 6.
 - **Web and iOS apps:** use the system font (Segoe UI / SF Pro) or Inter, in a light or regular weight, with the same sizes and colors.
+- **UniSafe's main background** is very dark green, `#06120E` instead of `#0A1F19` (your choice).
+- **UniTV has its own look** (your choice): its original dark-gray design (near-black `#0E0F12` and charcoal grays, white text) with **green** accents (`#3FA57A`, selected `#12301F` / `#23573C`) instead of the original pink and purple, on Windows and iPad. Its logo still follows the family style.
 - **Exceptions kept on purpose:** UniTV uses Segoe UI (with Tahoma / Arial as fallbacks) instead of Ubuntu Light, because it must show Arabic channel names. UniDown's wordmark keeps Space Grotesk.
 
 ---
@@ -168,7 +170,7 @@ Every app shares the same family look:
   | App | Symbol | Wordmark |
   |---|---|---|
   | UniView | Golden **U** framing a small landscape, viewfinder corners | "Uni" gold, "View" ivory |
-  | UniTV | Golden **U** framing a leaf-green play triangle, two faint-gold TV antennas | "Uni" gold, "TV" ivory |
+  | UniTV | Bold golden **play button** with a **U** cut into it | "Uni" gold, "TV" ivory |
   | UniDown | Golden **ring with a download arrow**, soft gold glow (its original design, recoloured) | "UNIDOWN" in Space Grotesk: "UNI" and the download "O" gold, "D" and "WN" ivory |
 
 - **Files:** an app's logo files live in its own `assets/logo/` folder (UniView: `uniview-icon.svg`, `uniview-icon-small.svg` for 16–32 px, `uniview-wordmark.svg`).
