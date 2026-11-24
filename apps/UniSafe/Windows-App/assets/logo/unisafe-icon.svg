@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- UniSafe icon (option A "Padlock"), UniApps family style -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#17634A"/><stop offset="1" stop-color="#0A2A20"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F6D365"/><stop offset="1" stop-color="#C9961E"/></linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <!-- A gold padlock whose shackle is the golden U, with a keyhole -->
+  <path d="M84 120 V92 A44 44 0 0 1 172 92 V120" fill="none" stroke="url(#gold)" stroke-width="22" stroke-linecap="round"/>
+  <rect x="60" y="112" width="136" height="104" rx="22" fill="url(#gold)"/>
+  <circle cx="128" cy="152" r="14" fill="#0B2B22"/>
+  <path d="M121 158 L117 188 H139 L135 158 Z" fill="#0B2B22"/>
+</svg>
