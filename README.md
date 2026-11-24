@@ -16,6 +16,10 @@ and each version of an app (Windows, web, iPad, iPhone) in its own folder inside
 Status values: **Planned** → **Early development** → **In development** → **Released**.
 When an app changes status, update this table. Don't move its folder.
 
+## Downloads
+
+The Windows installers are on the [Releases page](https://github.com/R914Studio/UniApps/releases), one release per app and version (for example `unitv-v0.1.0`). Each app's `Windows-App/installer/build-installer.ps1` builds a new one; installers themselves aren't kept in the repository.
+
 ## Design
 
 All apps follow one design language, based on **UniView**: dark green for structure, golden yellow for what's active.
