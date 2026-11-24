@@ -58,6 +58,14 @@ final class MPVView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// Called with the view's width in pixels whenever it changes.
+    var onResize: ((Int) -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onResize?(Int(bounds.width * contentScaleFactor))
+    }
 }
 
 /// Draws mpv's frames on the CPU (mpv's software renderer, so it also
@@ -72,8 +80,13 @@ final class FrameRenderer {
     private var format: CMVideoFormatDescription?
     private let lock = NSLock()
     private var videoSize = (0, 0)
+    /// The view's width in pixels (0 = not known yet).
+    private var viewWidth = 0
     /// Frames wider than this are drawn smaller (the layer scales them).
     private let maxWidth = 1920
+    /// Never draw narrower than this, so picture-in-picture (which can be
+    /// made bigger than the view) stays sharp.
+    private let minWidth = 960
 
     init?(mpv: OpaquePointer, layer: AVSampleBufferDisplayLayer) {
         self.layer = layer
@@ -95,6 +108,14 @@ final class FrameRenderer {
         lock.unlock()
     }
 
+    /// Frames are drawn no wider than the view shows them: every pixel is
+    /// converted on the CPU, so a small player costs much less.
+    func setViewWidth(_ w: Int) {
+        lock.lock()
+        viewWidth = w
+        lock.unlock()
+    }
+
     func clear() {
         DispatchQueue.main.async { self.layer.flushAndRemoveImage() }
     }
@@ -105,11 +126,13 @@ final class FrameRenderer {
         guard flags & 1 != 0 else { return }
         lock.lock()
         var (w, h) = videoSize
+        let shown = viewWidth
         lock.unlock()
         if w <= 0 || h <= 0 { (w, h) = (1280, 720) }
-        if w > maxWidth {
-            h = h * maxWidth / w
-            w = maxWidth
+        let limit = shown > 0 ? min(maxWidth, max(minWidth, shown)) : maxWidth
+        if w > limit {
+            h = h * limit / w
+            w = limit
         }
         w -= w % 2
         h -= h % 2
@@ -250,6 +273,8 @@ final class MPVPlayer: ObservableObject {
         // they are shown by Apple's layer (see FrameRenderer).
         mpv_set_option_string(mpv, "vo", "libmpv")
         mpv_set_option_string(mpv, "hwdec", "videotoolbox-copy")
+        // Faster colour conversion and scaling in the CPU renderer.
+        mpv_set_option_string(mpv, "sw-fast", "yes")
         mpv_set_option_string(mpv, "keep-open", "no")
         mpv_set_option_string(mpv, "idle", "yes")
         mpv_set_option_string(mpv, "cache", "yes")
@@ -261,6 +286,7 @@ final class MPVPlayer: ObservableObject {
         mpv_request_log_messages(mpv, "no")
         guard mpv_initialize(mpv) >= 0 else { return }
         renderer = FrameRenderer(mpv: mpv, layer: view.displayLayer)
+        view.onResize = { [weak renderer] w in renderer?.setViewWidth(w) }
         for (name, format) in [("time-pos", MPV_FORMAT_DOUBLE), ("duration", MPV_FORMAT_DOUBLE),
                                ("demuxer-cache-time", MPV_FORMAT_DOUBLE), ("pause", MPV_FORMAT_FLAG),
                                ("paused-for-cache", MPV_FORMAT_FLAG), ("dwidth", MPV_FORMAT_INT64),

@@ -1493,7 +1493,9 @@ impl eframe::App for App {
         if let Some(p) = &mut self.player {
             match spot {
                 Some(spot) if p.is_playing() && !dialog_open => {
-                    p.set_bounds(spot.rect, ctx.pixels_per_point());
+                    if p.set_bounds(spot.rect, ctx.pixels_per_point()) {
+                        ctx.request_repaint_after(player::RESIZE_GAP);
+                    }
                     p.set_cutouts(spot.rect, &spot.holes, spot.radius, spot.round_bottom, ctx.pixels_per_point());
                 }
                 _ => p.hide(),

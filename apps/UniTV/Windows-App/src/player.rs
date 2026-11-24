@@ -39,6 +39,8 @@ const MAX_INDEX_BYTES: f64 = 1024.0 * 1024.0 * 1024.0;
 /// mpv never shrinks the cache file, so after recording this many timeshift
 /// windows on one channel the stream is reopened (only while watching live).
 const MAX_RECORDED_WINDOWS: f64 = 3.0;
+/// Shortest time between two size changes of the video window.
+pub const RESIZE_GAP: Duration = Duration::from_millis(80);
 
 /// Where playback is. Live: what the timeshift buffer holds, in stream
 /// timestamps. Movies and episodes: 0 to the duration.
@@ -132,6 +134,8 @@ pub struct Player {
     relay: Option<Relay>,
     ipc_path: String,
     bounds: Option<[i32; 4]>,
+    /// When the video window last changed size (resizes are spaced out).
+    last_resize: Option<Instant>,
     visible: bool,
     cache_dir: PathBuf,
     timeline: Arc<Mutex<Option<Timeline>>>,
@@ -181,6 +185,7 @@ impl Player {
             relay: None,
             ipc_path: format!(r"\\.\pipe\unitv-mpv-{}", std::process::id()),
             bounds: None,
+            last_resize: None,
             visible: false,
             cache_dir: cache_root().join(std::process::id().to_string()),
             timeline: Arc::new(Mutex::new(None)),
@@ -221,7 +226,6 @@ impl Player {
         // The relay stays silent through outages, so mpv must wait for it (0 = no
         // timeout; values above about 2000 are rejected and nothing plays).
         let network_timeout = if relay.is_some() { 0 } else { 20 };
-        let log = std::env::temp_dir().join("unitv-mpv.log");
         let mut cmd = Command::new(find_mpv());
         cmd.arg(format!("--wid={}", self.host as isize))
             .arg("--no-terminal")
@@ -232,13 +236,21 @@ impl Player {
             .arg("--input-cursor=no")
             .arg("--input-vo-keyboard=no")
             .arg("--hwdec=auto-safe")
+            // Classic (blit) presentation: a flip-model swap chain in a child
+            // window can be put on a hardware overlay, which makes the mouse
+            // and window dragging stutter on some GPUs (NVIDIA especially).
+            .arg("--d3d11-flip=no")
             .arg("--cache=yes")
             .arg(format!("--network-timeout={network_timeout}"))
             .arg(format!("--volume={}", volume.round()))
             .arg(format!("--mute={}", if muted { "yes" } else { "no" }))
             .arg(format!("--input-ipc-server={}", self.ipc_path))
-            .arg(format!("--force-media-title={title}"))
-            .arg(format!("--log-file={}", log.display()));
+            .arg(format!("--force-media-title={title}"));
+        // mpv's log file is always at debug level (tens of thousands of lines
+        // an hour), so it's only written when asked for.
+        if std::env::var_os("UNITV_MPV_LOG").is_some() {
+            cmd.arg(format!("--log-file={}", std::env::temp_dir().join("unitv-mpv.log").display()));
+        }
         if vod && start_secs > 1.0 {
             cmd.arg(format!("--start={start_secs:.0}"));
         }
@@ -335,14 +347,25 @@ impl Player {
         })
     }
 
-    pub fn set_bounds(&mut self, rect: Rect, pixels_per_point: f32) {
+    /// Moves and sizes the video window. While the size keeps changing (the
+    /// app window being resized), mpv rebuilds its swap chain on every size,
+    /// so sizes are applied at most every RESIZE_GAP; returns true when a
+    /// size is still waiting, and the caller should repaint again soon.
+    pub fn set_bounds(&mut self, rect: Rect, pixels_per_point: f32) -> bool {
         let b = [
             (rect.min.x * pixels_per_point).round() as i32,
             (rect.min.y * pixels_per_point).round() as i32,
             (rect.width() * pixels_per_point).round().max(1.0) as i32,
             (rect.height() * pixels_per_point).round().max(1.0) as i32,
         ];
+        let resized = self.bounds.is_some_and(|old| old[2..] != b[2..]);
+        if resized && self.visible && self.last_resize.is_some_and(|t| t.elapsed() < RESIZE_GAP) {
+            return true;
+        }
         if self.bounds != Some(b) || !self.visible {
+            if resized {
+                self.last_resize = Some(Instant::now());
+            }
             // SAFETY: `host` is a window we created and still own.
             unsafe {
                 SetWindowPos(
@@ -358,6 +381,7 @@ impl Player {
             self.bounds = Some(b);
             self.visible = true;
         }
+        false
     }
 
     /// Cut holes into the video window so egui widgets drawn at `holes` (in
