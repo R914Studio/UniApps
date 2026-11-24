@@ -119,7 +119,7 @@ struct CategoriesCard: View {
     private func row(_ filter: Filter, _ name: String, _ count: Int, icon: String?, on: Bool) -> some View {
         HStack(spacing: 8) {
             if let icon {
-                Image(systemName: icon).font(.system(size: 13)).foregroundStyle(on ? Theme.accentHover : Theme.muted).frame(width: 30)
+                Image(systemName: icon).font(.system(size: 13)).foregroundStyle(on ? Theme.accent : Theme.muted).frame(width: 30)
             } else if case .category(let id) = filter {
                 Image(systemName: "line.3.horizontal").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.disabled)
                     .frame(width: 30, height: 44)
@@ -132,9 +132,9 @@ struct CategoriesCard: View {
                     .accessibilityLabel("Drag to move \(name)")
             }
             Text(name).font(.system(size: 15, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? Theme.accentHover : Theme.text).lineLimit(2)
+                .foregroundStyle(on ? Theme.accent : Theme.text).lineLimit(2)
             Spacer(minLength: 4)
-            Text(group(count)).font(.system(size: 12)).foregroundStyle(on ? Theme.accentHover : Theme.muted)
+            Text(group(count)).font(.system(size: 12)).foregroundStyle(on ? Theme.accent : Theme.muted)
         }
         .padding(.trailing, 10)
         .frame(minHeight: 46)

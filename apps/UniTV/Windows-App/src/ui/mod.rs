@@ -1,5 +1,6 @@
-//! The four tabs and the player, drawn into the main window.
+//! The five tabs and the player, drawn into the main window.
 
+pub mod downloads;
 pub mod guide;
 pub mod live;
 pub mod movies;
@@ -21,7 +22,7 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin { left: 24, right: 24, top: 22, bottom: 18 }))
             .show(ctx, |ui| {
-                if self.catalog.is_none() && self.tab != Tab::Quick && !self.player_view {
+                if self.catalog.is_none() && !matches!(self.tab, Tab::Quick | Tab::Downloads) && !self.player_view {
                     let msg = if self.fetch_rx.is_some() { "Loading your lists…" } else { "Connect in Settings to see your lists." };
                     if self.fetch_rx.is_some() {
                         let r = Rect::from_center_size(ui.max_rect().center() - Vec2::new(0.0, 30.0), Vec2::splat(28.0));
@@ -38,6 +39,10 @@ impl App {
                     Tab::Live => self.live_page(ui, ctx),
                     Tab::Movies => self.movies_page(ui),
                     Tab::Series => self.series_page(ui),
+                    Tab::Downloads => {
+                        self.downloads_page(ui);
+                        None
+                    }
                 }
             })
             .inner

@@ -75,10 +75,9 @@ struct QuickTile: View {
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(dropTarget ? Theme.accent : playing ? Theme.accent : Theme.line, lineWidth: dropTarget ? 2 : 1)
             HStack(spacing: 8) {
-                Text("\(index + 1)").font(.system(size: 11)).foregroundStyle(playing ? Theme.accentHover : Theme.muted)
-                    .frame(minWidth: 16, alignment: .leading)
+                // The name only (no number), at most two lines, "…" when it doesn't fit.
                 Text(ch.name).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text).lineLimit(2)
-                    .minimumScaleFactor(0.85)
+                    .truncationMode(.tail).minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
                 if playing && !editing {
                     Image(systemName: "chart.bar.fill").font(.system(size: 11)).foregroundStyle(Theme.accent)

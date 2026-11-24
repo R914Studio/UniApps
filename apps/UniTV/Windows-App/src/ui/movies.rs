@@ -28,6 +28,7 @@ enum Do {
     Forget(String),
     Filter(Filter),
     Sort,
+    Download(String),
 }
 
 impl App {
@@ -213,6 +214,7 @@ impl App {
             }
             Some(Do::Filter(f)) => self.movies.filter = f,
             Some(Do::Sort) => self.movies.sort = self.movies.sort.next(),
+            Some(Do::Download(id)) => self.download_movie(&id),
             None => {}
         }
         spot
@@ -239,7 +241,7 @@ impl App {
     fn movie_hero(&mut self, ui: &mut egui::Ui, rect: Rect, m: &Movie) -> Option<Do> {
         let info = self.vod_info.get(&m.id).cloned();
         let p = ui.painter().clone();
-        p.rect(rect, 16, theme::CARD, Stroke::new(1.0_f32, theme::GOLD_DEEP), StrokeKind::Inside);
+        p.rect(rect, 16, Color32::from_rgb(0x18, 0x14, 0x1C), Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
         let split = rect.left() + rect.width() * 0.54;
         let art = Rect::from_min_max(pos2(split, rect.top()), rect.max);
         let backdrop = info.as_ref().map(|i| i.backdrop.clone()).filter(|b| !b.is_empty());
@@ -253,7 +255,7 @@ impl App {
                 theme::image_cover(&p, art.shrink(1.0), &tex, radius);
                 // Blend the picture's left edge into the card.
                 let fade = Rect::from_min_size(art.min, Vec2::new(90.0, art.height()));
-                fade_left(&p, fade, theme::CARD);
+                fade_left(&p, fade, Color32::from_rgb(0x18, 0x14, 0x1C));
             }
             None => {
                 p.rect_filled(art.shrink(1.0), radius, theme::placeholder(&m.title));
@@ -263,7 +265,7 @@ impl App {
         let left = Rect::from_min_max(rect.min + Vec2::new(40.0, 40.0), pos2(split - 30.0, rect.bottom() - 36.0));
         let mut y = left.top();
         if now_secs() - m.added < NEW_SECS {
-            let b = theme::badge(&p, pos2(left.left(), y), "New this week", theme::ACCENT, theme::BG, false);
+            let b = theme::badge(&p, pos2(left.left(), y), "New this week", theme::ACCENT_SOFT, theme::ACCENT, false);
             y = b.bottom() + 12.0;
         }
         let title = theme::fit_text(&p, &m.title, text::bold(40.0), theme::TEXT, left.width(), 2);
@@ -300,7 +302,7 @@ impl App {
         let plot = if plot.is_empty() && info.is_none() { "Loading details…".to_string() } else { plot };
         let pg = theme::fit_text(&p, &plot, text::regular(14.0), theme::TEXT, left.width(), 3);
         let plot_h = pg.size().y;
-        p.galley(pos2(left.left(), y), pg, theme::TEXT);
+        p.galley(pos2(left.left(), y), pg, Color32::from_gray(205));
         y += plot_h + 10.0;
         let cast = info.as_ref().map(|i| i.cast.clone()).unwrap_or_default();
         if !cast.is_empty() && y + 18.0 < left.bottom() - 60.0 {
@@ -333,6 +335,10 @@ impl App {
         if theme::star(&mut row, star_rect, fav, egui::Id::new(("hero_star", &m.id))).clicked() {
             todo = Some(Do::ToggleFav(m.id.clone()));
         }
+        let (dl_rect, _) = row.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+        if self.download_button(&mut row, dl_rect, &movie_key(&m.id), true) {
+            todo = Some(Do::Download(m.id.clone()));
+        }
         todo
     }
 
@@ -348,8 +354,8 @@ impl App {
         if resp.hovered() {
             p.rect_stroke(rect, 10, Stroke::new(2.0_f32, theme::ACCENT), StrokeKind::Inside);
         }
-        p.circle_filled(rect.center(), 22.0, Color32::from_rgba_unmultiplied(0x0F, 0x3D, 0x2E, 230));
-        crate::icons::paint(p, Rect::from_center_size(rect.center() + Vec2::new(1.5, 0.0), Vec2::splat(14.0)), Icon::Play, theme::ACCENT_HOVER);
+        p.circle_filled(rect.center(), 22.0, Color32::from_black_alpha(220));
+        crate::icons::paint(p, Rect::from_center_size(rect.center() + Vec2::new(1.5, 0.0), Vec2::splat(14.0)), Icon::Play, Color32::WHITE);
         let bar = Rect::from_min_size(pos2(rect.left(), rect.bottom() - 4.0), Vec2::new(rect.width(), 4.0));
         theme::progress_bar(p, bar, prog.fraction());
         let left = format!("{} left", format_minutes(prog.dur - prog.pos));
@@ -390,7 +396,7 @@ impl App {
         let p = ui.painter();
         poster(p, rect, tex.as_ref(), &m.title);
         if m.rating > 0.0 {
-            theme::badge(p, pos2(rect.right() - 8.0, rect.top() + 8.0), &format!("★ {:.1}", m.rating), Color32::from_rgba_unmultiplied(0x0F, 0x3D, 0x2E, 230), theme::TEXT, true);
+            theme::badge(p, pos2(rect.right() - 8.0, rect.top() + 8.0), &format!("★ {:.1}", m.rating), Color32::from_black_alpha(230), Color32::WHITE, true);
         }
         if let Some(pr) = self.library.get(&movie_key(&m.id)).filter(|p| p.pos > 0.0) {
             let bar = Rect::from_min_size(pos2(rect.left() + 8.0, rect.bottom() - 10.0), Vec2::new(rect.width() - 16.0, 3.0));
@@ -401,7 +407,7 @@ impl App {
             crate::icons::paint(p, r, Icon::StarFilled, theme::ACCENT);
         }
         if selected || resp.hovered() {
-            let line = if selected { theme::ACCENT_HOVER } else { theme::ACCENT };
+            let line = if selected { theme::ACCENT } else { theme::LINE_STRONGER };
             p.rect_stroke(rect, 10, Stroke::new(2.0_f32, line), StrokeKind::Inside);
         }
         let t = theme::fit_text(p, &m.title, text::semibold(13.0), theme::TEXT, w, 1);
@@ -460,7 +466,9 @@ pub fn chip_entries(cats: &[crate::xtream::Category], favourites: usize) -> Vec<
 /// A row of filter chips that scrolls sideways (with the wheel, too).
 pub fn chips_row(ui: &mut egui::Ui, rect: Rect, entries: &[(Filter, String)], current: &Filter, id: &str) -> Option<Filter> {
     let mut picked = None;
-    let mut row = child(ui, rect, Layout::left_to_right(Align::Center));
+    // Laid out from the top (not centred), so the chips sit inside the row
+    // instead of being pushed down and cut off at the bottom.
+    let mut row = child(ui, rect, Layout::left_to_right(Align::Min));
     row.set_clip_rect(rect.intersect(ui.clip_rect()));
     let hovered = ui.rect_contains_pointer(rect);
     let mut area = egui::ScrollArea::horizontal()
@@ -486,7 +494,7 @@ pub fn chips_row(ui: &mut egui::Ui, rect: Rect, entries: &[(Filter, String)], cu
     }
     let out = area.show(&mut row, |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        ui.horizontal(|ui| {
+        ui.horizontal_top(|ui| {
             for (filter, label) in entries {
                 if theme::chip(ui, label, filter == current).clicked() {
                     picked = Some(filter.clone());
@@ -516,4 +524,47 @@ fn fade_left(p: &egui::Painter, rect: Rect, color: Color32) {
 pub fn open_trailer(ctx: &egui::Context, code: &str) {
     let url = if code.starts_with("http") { code.to_string() } else { format!("https://www.youtube.com/watch?v={code}") };
     ctx.open_url(egui::OpenUrl::new_tab(url));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Draws a chip row off-screen and returns each chip's rect with the clip
+    /// rect it is drawn with.
+    fn chip_shapes() -> (Rect, Vec<(Rect, Rect)>) {
+        let ctx = egui::Context::default();
+        let row = Rect::from_min_size(pos2(20.0, 100.0), Vec2::new(600.0, CHIPS_HEIGHT + 4.0));
+        let entries: Vec<(Filter, String)> =
+            vec![(Filter::All, "All".into()), (Filter::Category("1".into()), "يعرض الآن عربي".into()), (Filter::Category("2".into()), "Action ☪".into())];
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(800.0, 600.0))),
+            ..Default::default()
+        };
+        crate::text::install_fonts(&ctx);
+        let _ = ctx.run(input.clone(), |_| {});
+        let out = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                chips_row(ui, row, &entries, &Filter::All, "test_chips");
+            });
+        });
+        let chips = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.corner_radius.nw == 18 => Some((r.rect, c.clip_rect)),
+                _ => None,
+            })
+            .collect();
+        (row, chips)
+    }
+
+    #[test]
+    fn chips_are_not_clipped() {
+        let (row, chips) = chip_shapes();
+        assert_eq!(chips.len(), 3, "all chips drawn");
+        for (rect, clip) in chips {
+            assert!(clip.contains_rect(rect), "chip {rect:?} cut by clip {clip:?} (row {row:?})");
+        }
+    }
 }

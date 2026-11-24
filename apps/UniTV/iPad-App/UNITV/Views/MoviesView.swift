@@ -71,7 +71,7 @@ struct MovieHero: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 if nowSecs() - movie.added < newSecs {
-                    Badge(text: "New this week", fill: Theme.accent, color: Theme.bg)
+                    Badge(text: "New this week", fill: Theme.accentSoft, color: Theme.accent)
                 }
                 Text(movie.title).font(.system(size: 40, weight: .bold)).foregroundStyle(Theme.text).lineLimit(2)
                     .minimumScaleFactor(0.7)
@@ -115,11 +115,11 @@ struct MovieHero: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .overlay(alignment: .leading) {
-                LinearGradient(colors: [Theme.card, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 90)
+                LinearGradient(colors: [Color(hex: 0x18141C), .clear], startPoint: .leading, endPoint: .trailing).frame(width: 90)
             }
         }
         .frame(height: 360)
-        .background(Theme.card)
+        .background(Color(hex: 0x18141C))
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.line))
     }
@@ -171,8 +171,8 @@ struct ContinueWatching: View {
                 } else {
                     ZStack {
                         RemoteImage(url: p.image, size: p.image.contains("w1280") ? .backdrop : .poster) { Theme.placeholder(p.title) }
-                        Image(systemName: "play.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.accentHover)
-                            .frame(width: 48, height: 48).background(Circle().fill(Theme.surface.opacity(0.9)))
+                        Image(systemName: "play.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 48, height: 48).background(Circle().fill(.black.opacity(0.85)))
                         ProgressLine(fraction: p.fraction, height: 4).frame(maxHeight: .infinity, alignment: .bottom)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 10))

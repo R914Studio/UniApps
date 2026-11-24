@@ -384,7 +384,7 @@ impl App {
         let hovered = resp.hovered();
         let p = ui.painter().clone();
         if selected {
-            p.rect_filled(rect, 0, theme::SELECTED_BG);
+            p.rect_filled(rect, 0, theme::ACCENT_SOFT);
             p.rect_filled(Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())), 0, theme::ACCENT);
         } else if hovered {
             p.rect_filled(rect, 0, theme::RAISED);
@@ -464,7 +464,7 @@ impl App {
         let playing = matches!(&self.now, Some(n) if n.media == Media::Live { id: s.id.clone() }) && self.is_playing();
         let mut spot = None;
         if playing {
-            let badge = theme::badge(ui.painter(), preview.min + Vec2::new(10.0, 10.0), "● LIVE", theme::LIVE, theme::BG, false);
+            let badge = theme::badge(ui.painter(), preview.min + Vec2::new(10.0, 10.0), "● LIVE", Color32::BLACK, Color32::WHITE, false);
             let resp = ui.interact(preview, ui.id().with("preview"), Sense::click());
             if resp.double_clicked() {
                 self.unpreview();

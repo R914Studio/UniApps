@@ -1,3 +1,5 @@
 Windows-App/target/
 __pycache__/
 iPad-App/iPad-Install/
+Windows-App/installer/build/
+Windows-App/installer/Output/

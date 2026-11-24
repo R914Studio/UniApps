@@ -104,25 +104,24 @@ impl App {
         let mut holes = Vec::new();
         let mut x = video.left() + 16.0;
         let label = if paused {
-            Some(("PAUSED".to_string(), theme::SURFACE))
+            Some(("PAUSED".to_string(), Color32::BLACK))
         } else if vod {
             None
         } else if behind < LIVE_SLACK_SECS {
             Some(("LIVE".to_string(), theme::LIVE))
         } else {
-            Some((format!("−{}", format_duration(behind)), theme::SURFACE))
+            Some((format!("−{}", format_duration(behind)), Color32::BLACK))
         };
         if let Some((label, fill)) = label {
             let live = fill == theme::LIVE;
-            let ink = if live { theme::BG } else { theme::TEXT };
-            let galley = painter.layout_no_wrap(label, text::bold(12.0), ink);
+            let galley = painter.layout_no_wrap(label, text::bold(12.0), Color32::WHITE);
             let dot = if live { 13.0 } else { 0.0 };
             let pill = Rect::from_min_size(pos2(x, video.top() + 16.0), Vec2::new(galley.size().x + 20.0 + dot, 26.0));
             painter.rect_filled(pill, 6, fill);
             if live {
-                painter.circle_filled(pos2(pill.left() + 13.5, pill.center().y), 3.5, ink);
+                painter.circle_filled(pos2(pill.left() + 13.5, pill.center().y), 3.5, Color32::WHITE);
             }
-            painter.galley(pos2(pill.left() + 10.0 + dot, pill.center().y - galley.size().y / 2.0), galley, ink);
+            painter.galley(pos2(pill.left() + 10.0 + dot, pill.center().y - galley.size().y / 2.0), galley, Color32::WHITE);
             holes.push(pill);
             x = pill.right() + 8.0;
         }
@@ -130,7 +129,7 @@ impl App {
             let max = (video.right() - x - 40.0).min(420.0);
             let galley = theme::fit_text(painter, &now.title, text::semibold(12.0), theme::TEXT, max, 1);
             let name = Rect::from_min_size(pos2(x, video.top() + 16.0), Vec2::new(galley.size().x + 20.0, 26.0));
-            painter.rect_filled(name, 6, theme::SURFACE);
+            painter.rect_filled(name, 6, Color32::BLACK);
             painter.galley(pos2(name.left() + 10.0, name.center().y - galley.size().y / 2.0), galley, theme::TEXT);
             holes.push(name);
         }
@@ -285,11 +284,11 @@ impl App {
         let resp = ui.interact(video, ui.id().with("mini_player"), Sense::click());
         let button = Rect::from_center_size(video.center(), Vec2::splat(48.0));
         let press = ui.interact(button, ui.id().with("mini_player_button"), Sense::click());
-        let fill = if press.hovered() { theme::LINE_STRONG } else { theme::RAISED };
+        let fill = if press.hovered() { theme::ACCENT_HOVER } else { theme::ACCENT };
         // Square, so it fills the hole cut into the video exactly.
-        ui.painter().rect(button, 12, fill, Stroke::new(1.5_f32, theme::ACCENT), StrokeKind::Inside);
+        ui.painter().rect_filled(button, 12, fill);
         let (icon, nudge, tip) = if paused { (Icon::Play, 1.5, "Play") } else { (Icon::Pause, 0.0, "Pause") };
-        icons::paint(ui.painter(), Rect::from_center_size(button.center() + Vec2::new(nudge, 0.0), Vec2::splat(18.0)), icon, theme::ACCENT_HOVER);
+        icons::paint(ui.painter(), Rect::from_center_size(button.center() + Vec2::new(nudge, 0.0), Vec2::splat(18.0)), icon, theme::BG);
         let bar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 4.0), rect.max);
         theme::progress_bar(ui.painter(), bar, tl.map_or(0.0, |t| (t.pos / t.end.max(1.0)) as f32));
         if press.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -406,7 +405,7 @@ impl App {
                 }
 
                 let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), PIP_TOOLBAR_HEIGHT));
-                ui.painter().rect_filled(bar, 0.0, theme::SURFACE);
+                ui.painter().rect_filled(bar, 0.0, Color32::from_gray(24));
                 let mut back = false;
                 let mut hint: Option<(String, Rect)> = None;
                 ui.scope_builder(
@@ -445,8 +444,8 @@ impl App {
                 if grip_resp.drag_started() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::ResizeDirection::SouthEast));
                 }
-                ui.painter().rect_filled(grip, 0.0, theme::SURFACE);
-                let stroke = Stroke::new(1.5_f32, theme::MUTED);
+                ui.painter().rect_filled(grip, 0.0, Color32::from_gray(24));
+                let stroke = Stroke::new(1.5_f32, Color32::from_gray(170));
                 for k in [4.0_f32, 9.0, 14.0] {
                     ui.painter().line_segment(
                         [pos2(grip.right() - k, grip.bottom() - 2.0), pos2(grip.right() - 2.0, grip.bottom() - k)],
@@ -506,11 +505,11 @@ impl App {
         }
         ui.ctx().request_repaint_after(left);
         let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), PIP_TOOLBAR_HEIGHT));
-        ui.painter().rect_filled(bar, 0.0, theme::SURFACE);
+        ui.painter().rect_filled(bar, 0.0, Color32::from_gray(24));
         let name = text::display(&now.title).into_owned();
-        let galley = ui.painter().layout(name, FontId::proportional(16.0), theme::TEXT, bar.width() - 16.0);
+        let galley = ui.painter().layout(name, FontId::proportional(16.0), Color32::WHITE, bar.width() - 16.0);
         let pos = pos2(bar.center().x - galley.size().x / 2.0, bar.center().y - galley.size().y / 2.0);
-        ui.painter().with_clip_rect(bar).galley(pos, galley, theme::TEXT);
+        ui.painter().with_clip_rect(bar).galley(pos, galley, Color32::WHITE);
         vec![bar]
     }
 }

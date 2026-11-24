@@ -82,7 +82,7 @@ struct DownloadRow: View {
                 ZStack {
                     Theme.placeholder(item.seriesTitle.isEmpty ? item.title : item.seriesTitle)
                     if item.kind == .episode {
-                        Text("E\(item.episode)").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.text)
+                        Text("E\(item.episode)").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
                     }
                 }
             }
@@ -118,9 +118,8 @@ struct DownloadRow: View {
             switch item.state {
             case .done:
                 Button { model.playDownload(item) } label: {
-                    Image(systemName: "play.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.accentHover)
-                        .frame(width: 48, height: 48).background(Circle().fill(Theme.raised))
-                        .overlay(Circle().strokeBorder(Theme.accent, lineWidth: 1.5))
+                    Image(systemName: "play.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.bg)
+                        .frame(width: 48, height: 48).background(Circle().fill(Theme.accent))
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityLabel("Play")

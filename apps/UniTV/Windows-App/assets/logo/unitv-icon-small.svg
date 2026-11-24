@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <!-- Simplified variant for 16–32 px: no antennas, flat colors, heavier U -->
+  <!-- Simplified variant for 16-32 px: flat colors, bigger play button, heavier U -->
   <rect x="0" y="0" width="256" height="256" rx="48" fill="#0F4A37"/>
-  <path d="M110 96 V160 L160 128 Z" fill="#3FA57A"/>
-  <path d="M64 48 V140 A64 64 0 0 0 192 140 V48"
-        fill="none" stroke="#E2B53A" stroke-width="36" stroke-linecap="round"/>
+  <path d="M74 46 L210 128 L74 210 Z" fill="#E2B53A" stroke="#E2B53A" stroke-width="30" stroke-linejoin="round"/>
+  <path d="M96 100 V136 A22 22 0 0 0 140 136 V100" fill="none" stroke="#0B2B22" stroke-width="22" stroke-linecap="round"/>
 </svg>

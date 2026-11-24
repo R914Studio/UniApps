@@ -132,8 +132,8 @@ struct SeriesPanel: View {
                     }
                     .overlay(alignment: .bottomLeading) {
                         ZStack(alignment: .bottomLeading) {
-                            LinearGradient(colors: [.clear, Theme.bg.opacity(0.85)], startPoint: .top, endPoint: .bottom)
-                            Text(series.title).font(.system(size: 26, weight: .bold)).foregroundStyle(Theme.text).lineLimit(2).padding(16)
+                            LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+                            Text(series.title).font(.system(size: 26, weight: .bold)).foregroundStyle(.white).lineLimit(2).padding(16)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -203,7 +203,7 @@ struct EpisodeRow: View {
                 RemoteImage(url: episode.image, size: .poster) { Theme.placeholder(series.title) }
                 if episode.image.isEmpty || current {
                     Color.black.opacity(episode.image.isEmpty ? 0 : 0.45)
-                    Text("E\(episode.num)").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
+                    Text("E\(episode.num)").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
                 }
             }
             .frame(width: 80, height: 48)
@@ -218,11 +218,10 @@ struct EpisodeRow: View {
                 }
             }
             DownloadButton(id: episodeKey(episode.id)) { model.downloadEpisode(series: series.id, episode) }
-            Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(current ? Theme.accentHover : Theme.muted).frame(width: 30)
+            Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(current ? Theme.accent : Theme.muted).frame(width: 30)
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 10).fill(current ? Theme.accentSoft : .clear))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(current ? Theme.selectedLine : .clear, lineWidth: 1.5))
         .contentShape(Rectangle())
         .onTapGesture { model.playEpisode(series: series.id, episode) }
         .contextMenu {

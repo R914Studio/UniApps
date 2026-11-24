@@ -1,12 +1,7 @@
 import SwiftUI
 
-// Colors and shared controls of the app's look. Port of the Windows app's
-// theme.rs. The colors follow the UniApps design language (UniView is the
-// reference): dark green carries the structure, golden yellow marks whatever
-// is active or interactive.
-
-// Primary-action style (UniView): raised green fill, gold outline, gold.bright
-// label. Used by AccentButton and the round play buttons.
+// Colors and shared controls of the app's look: dark grays with a green
+// accent. Port of the Windows app's theme.rs.
 
 extension Color {
     init(hex: UInt32, alpha: Double = 1) {
@@ -16,35 +11,31 @@ extension Color {
 }
 
 enum Theme {
-    /// Deepest layer: behind content.
-    static let bg = Color(hex: 0x0A1F19)
+    static let bg = Color(hex: 0x0E0F12)
     /// Header and side panels.
-    static let surface = Color(hex: 0x0F3D2E)
+    static let surface = Color(hex: 0x121419)
     /// Cards: the player, lists, dialogs.
-    static let card = Color(hex: 0x0F3D2E)
-    /// Buttons and controls at rest.
-    static let raised = Color(hex: 0x145A42)
-    static let line = Color(hex: 0x145A42)
-    /// Hover / pressed-in fill, borders, empty tracks.
-    static let lineStrong = Color(hex: 0x1C6E51)
-    /// gold.deep: panel borders, pressed state.
-    static let lineStronger = Color(hex: 0x9C7A1E)
-    static let text = Color(hex: 0xF3EBD3)
-    static let muted = Color(hex: 0x8FAE9E)
-    /// text.muted at 45% over raised.
-    static let disabled = Color(hex: 0x4B806B)
-    /// gold: the accent for what is active, current or interactive.
-    static let accent = Color(hex: 0xD4A72C)
-    /// gold.bright: labels on selected or primary controls.
-    static let accentHover = Color(hex: 0xF2C94C)
-    /// Fill of selected chips, tabs and rows (raised, with a gold outline).
-    static let accentSoft = Color(hex: 0x145A42)
-    static let selectedLine = Color(hex: 0xD4A72C)
-    /// Live means "on", so it is gold like every other active thing.
-    static let live = Color(hex: 0xD4A72C)
+    static let card = Color(hex: 0x16181D)
+    static let raised = Color(hex: 0x1F2229)
+    static let line = Color(hex: 0x22252C)
+    static let lineStrong = Color(hex: 0x2A2E37)
+    static let lineStronger = Color(hex: 0x3A3F4A)
+    static let text = Color(hex: 0xECEEF2)
+    static let muted = Color(hex: 0x9AA1AE)
+    static let disabled = Color(hex: 0x5A606C)
+    /// The green accent (UniApps leaf green).
+    static let accent = Color(hex: 0x3FA57A)
+    static let accentHover = Color(hex: 0x5BC093)
+    /// Dark green fill for selected chips, tabs and rows.
+    static let accentSoft = Color(hex: 0x12301F)
+    static let selectedLine = Color(hex: 0x23573C)
+    static let live = Color(hex: 0xD92D33)
 
-    /// Tile colors for channel initials and posters still loading.
-    private static let placeholders: [Color] = [Color(hex: 0x145A42), Color(hex: 0x1C6E51)]
+    /// Muted tile colors for channel initials and posters still loading.
+    private static let placeholders: [Color] = [
+        Color(hex: 0x1F3A2C), Color(hex: 0x223048), Color(hex: 0x3A3322), Color(hex: 0x203A34),
+        Color(hex: 0x3E2626), Color(hex: 0x24402F), Color(hex: 0x2E3824),
+    ]
 
     /// A placeholder color that stays the same for the same `seed`.
     static func placeholder(_ seed: String) -> Color {
@@ -55,8 +46,8 @@ enum Theme {
 /// Smallest comfortable touch target.
 let touchSize: CGFloat = 44
 
-/// Rounded button: raised green fill (`.outline`, `.soft`), or no background
-/// (`.ghost`). No label = square icon button.
+/// Rounded button: dark with a border (`.outline`), lighter fill (`.soft`),
+/// or only a background when pressed (`.ghost`). No label = square icon button.
 struct AppButton: View {
     enum Kind { case outline, soft, ghost }
     var kind = Kind.outline
@@ -78,8 +69,12 @@ struct AppButton: View {
             .padding(.horizontal, label.isEmpty ? 0 : 14)
             .frame(minWidth: height, minHeight: height)
             .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(kind == .ghost ? Color.clear : Theme.raised)
+                RoundedRectangle(cornerRadius: height < 40 ? 8 : 10)
+                    .fill(kind == .soft ? Theme.raised : kind == .outline ? Theme.card : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: height < 40 ? 8 : 10)
+                    .strokeBorder(kind == .outline ? Theme.lineStrong : Color.clear)
             )
             .contentShape(Rectangle())
         }
@@ -98,7 +93,7 @@ struct PressStyle: ButtonStyle {
     }
 }
 
-/// The primary-action button (Watch, Play, Resume).
+/// A filled green button (Watch, Play, Resume).
 struct AccentButton: View {
     var icon: String? = "play.fill"
     let label: String
@@ -112,11 +107,10 @@ struct AccentButton: View {
                 if let icon { Image(systemName: icon).font(.system(size: 14, weight: .bold)) }
                 Text(label).font(.system(size: 16, weight: .semibold)).lineLimit(1)
             }
-            .foregroundStyle(enabled ? Theme.accentHover : Theme.disabled)
+            .foregroundStyle(enabled ? Theme.bg : Theme.disabled)
             .padding(.horizontal, 22)
             .frame(maxWidth: .infinity, minHeight: height)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.raised))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(enabled ? Theme.accent : .clear))
+            .background(RoundedRectangle(cornerRadius: 10).fill(enabled ? Theme.accent : Theme.raised))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -124,7 +118,7 @@ struct AccentButton: View {
     }
 }
 
-/// A pill to pick a filter (categories, seasons); gold-outlined while `on`.
+/// A pill to pick a filter (categories, seasons); green while `on`.
 struct Chip: View {
     let label: String
     let on: Bool
@@ -134,12 +128,12 @@ struct Chip: View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(on ? Theme.accentHover : Theme.text)
+                .foregroundStyle(on ? Theme.accent : Theme.text)
                 .lineLimit(1)
                 .padding(.horizontal, 16)
                 .frame(height: 40)
-                .background(Capsule().fill(Theme.raised))
-                .overlay(Capsule().strokeBorder(on ? Theme.selectedLine : .clear, lineWidth: 1.5))
+                .background(Capsule().fill(on ? Theme.accentSoft : Theme.card))
+                .overlay(Capsule().strokeBorder(on ? Theme.selectedLine : Theme.lineStrong))
                 .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
@@ -149,8 +143,8 @@ struct Chip: View {
 /// A small rounded label, e.g. "★ 7.8", "NEW EP", "LIVE".
 struct Badge: View {
     let text: String
-    var fill = Theme.surface.opacity(0.9)
-    var color = Theme.text
+    var fill = Color.black.opacity(0.85)
+    var color = Color.white
 
     var body: some View {
         Text(text)
@@ -162,7 +156,7 @@ struct Badge: View {
     }
 }
 
-/// A thin progress bar: gold up to `fraction`.
+/// A thin progress bar: green up to `fraction`.
 struct ProgressLine: View {
     let fraction: Double
     var height: CGFloat = 3

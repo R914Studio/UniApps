@@ -142,11 +142,10 @@ struct TabBar: View {
                         Text(tab.label).lineLimit(1)
                     }
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(on ? Theme.accentHover : Theme.muted)
+                    .foregroundStyle(on ? Theme.accent : Theme.muted)
                     .padding(.horizontal, 16)
                     .frame(height: 44)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accentSoft : Color.clear))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Theme.selectedLine : .clear, lineWidth: 1.5))
+                    .background(RoundedRectangle(cornerRadius: 9).fill(on ? Theme.accentSoft : Color.clear))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())

@@ -61,16 +61,16 @@ struct VideoBadges: View {
         if player.isPlaying, let now = model.now {
             HStack(spacing: 8) {
                 if let tl = player.timeline, tl.paused {
-                    Badge(text: "PAUSED", fill: Theme.surface)
+                    Badge(text: "PAUSED", fill: .black)
                 } else if !player.isVod {
                     let behind = player.timeline.map { max($0.end - $0.pos, 0) } ?? 0
                     if behind < liveSlackSecs {
-                        Badge(text: "● LIVE", fill: Theme.live, color: Theme.bg)
+                        Badge(text: "● LIVE", fill: Theme.live)
                     } else {
-                        Badge(text: "−\(formatDuration(behind))", fill: Theme.surface)
+                        Badge(text: "−\(formatDuration(behind))", fill: .black)
                     }
                 }
-                Badge(text: now.title, fill: Theme.surface, color: Theme.text).lineLimit(1)
+                Badge(text: now.title, fill: .black, color: Theme.text).lineLimit(1)
             }
         }
     }
@@ -117,7 +117,7 @@ struct SeekRow: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.lineStrong).frame(height: 4)
                 Capsule().fill(Theme.accent).frame(width: w * min(max(frac, 0), 1), height: 4)
-                Circle().fill(Theme.accentHover).frame(width: dragging == nil ? 16 : 22)
+                Circle().fill(.white).frame(width: dragging == nil ? 16 : 22)
                     .offset(x: w * min(max(frac, 0), 1) - (dragging == nil ? 8 : 11))
             }
             .frame(maxHeight: .infinity)
@@ -149,10 +149,9 @@ struct ControlRow: View {
             Button(action: model.togglePause) {
                 Image(systemName: tl?.paused ?? true ? "play.fill" : "pause.fill")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(canSeek ? Theme.accentHover : Theme.disabled)
+                    .foregroundStyle(canSeek ? Theme.bg : Theme.disabled)
                     .frame(width: 56, height: 56)
-                    .background(Circle().fill(Theme.raised))
-                    .overlay(Circle().strokeBorder(canSeek ? Theme.accent : .clear, lineWidth: 1.5))
+                    .background(Circle().fill(canSeek ? Theme.accent : Theme.raised))
             }
             .buttonStyle(PressStyle())
             .disabled(!canSeek)
@@ -268,10 +267,9 @@ struct MiniPlayer: View {
                 Button(action: model.togglePause) {
                     Image(systemName: tl?.paused ?? false ? "play.fill" : "pause.fill")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(Theme.accentHover)
+                        .foregroundStyle(Theme.bg)
                         .frame(width: 54, height: 54)
-                        .background(Circle().fill(Theme.raised))
-                        .overlay(Circle().strokeBorder(Theme.accent, lineWidth: 1.5))
+                        .background(Circle().fill(Theme.accent))
                 }
                 .buttonStyle(PressStyle())
             }

@@ -1,64 +1,49 @@
-//! Quick Access: the player on top and the favourite channels under it as
-//! numbered tiles. "Edit order" lets tiles be dragged, removed and added.
+//! Quick Access, laid out like the Live tab: the favourite channels as a list
+//! on the left (logo and name on one line), the player on the right, and
+//! what's on now under it. "Edit order" lets rows be dragged, edited,
+//! removed and added.
 
-use super::{child, section_title, GAP};
+use super::{child, clock, initials, section_title, GAP};
+use crate::epg::now_secs;
 use crate::icons::{self, Icon};
 use crate::theme::{self, Kind};
+use crate::xtream::LiveStream;
 use crate::{text, App, VideoSpot};
-use eframe::egui::{self, pos2, Align, Align2, Color32, Layout, Rect, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, pos2, Align, Align2, Layout, Rect, Sense, Stroke, StrokeKind, Vec2};
 
-/// Tiles per row, rows in view (more scroll), tile height and gap.
-pub const COLS: usize = 8;
-const ROWS: usize = 3;
-const TILE_HEIGHT: f32 = 84.0;
-const TILE_GAP: f32 = 12.0;
-const HEADER_HEIGHT: f32 = 36.0;
+/// Width of the channel list (it gives up some room on narrow windows).
+const LIST_WIDTH: f32 = 320.0;
+const MIN_LIST: f32 = 240.0;
+const ROW_HEIGHT: f32 = 52.0;
+const LOGO: f32 = 36.0;
+const HEADER_HEIGHT: f32 = 52.0;
+/// Room under the player for what's on now.
+const INFO_HEIGHT: f32 = 92.0;
 
-enum TileAction {
+enum RowAction {
     Play(usize),
     Edit(usize),
     Remove(usize),
-    /// Move the tile at the first index to the second.
+    /// Move the row at the first index to the second.
     Move(usize, usize),
 }
 
 impl App {
     pub(crate) fn quick_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) -> Option<VideoSpot> {
         let full = ui.available_rect_before_wrap();
-        let w = full.width();
+        let list_w = LIST_WIDTH.min(full.width() * 0.34).max(MIN_LIST);
+        let list = Rect::from_min_size(full.min, Vec2::new(list_w, full.height()));
+
+        // The player takes the rest, as big as fits with what's on now under it.
+        let right = Rect::from_min_max(pos2(list.right() + GAP, full.top()), full.max);
         let controls_h = self.controls_height();
-        // Three rows of tiles in view; on short windows the grid gives up
-        // rows (down to one) before the video gets very small.
-        let rows_h = ROWS as f32 * (TILE_HEIGHT + TILE_GAP) - TILE_GAP;
-        let room = full.height() - controls_h - GAP - HEADER_HEIGHT - 14.0;
-        let grid_h = rows_h.min(room - 180.0).max(TILE_HEIGHT);
-        let video_h = (room - grid_h).min(w * 9.0 / 16.0).max(80.0);
+        let video_h = (right.width() * 9.0 / 16.0).min(right.height() - controls_h - INFO_HEIGHT - GAP).max(120.0);
+        let card = Rect::from_min_size(right.min, Vec2::new(right.width(), video_h + controls_h));
+        let spot = self.player_card(ui, ctx, card, "Pick a channel on the left");
+        let info = Rect::from_min_max(pos2(right.left(), card.bottom() + GAP), right.max);
+        self.quick_now_on(ui, info);
 
-        let card = Rect::from_min_size(full.min, Vec2::new(w, video_h + controls_h));
-        let spot = self.player_card(ui, ctx, card, "Pick a channel below");
-
-        let header = Rect::from_min_size(pos2(full.left(), card.bottom() + GAP), Vec2::new(w, HEADER_HEIGHT));
-        let shown = self.shown_quick();
-        section_title(ui, pos2(header.left(), header.center().y - 13.0), "Quick Access channels", Some(shown.len()));
-        let mut right = child(ui, header, Layout::right_to_left(Align::Center));
-        let label = if self.quick.editing { "Done" } else { "Edit order" };
-        if theme::button(&mut right, Kind::Outline, None, label, None, 36.0, true).clicked() {
-            self.quick.editing = !self.quick.editing;
-            self.quick.dragging = None;
-        }
-        if self.cfg.channels.is_empty() && !self.quick.editing {
-            let r = Rect::from_min_size(pos2(full.left(), header.bottom() + 14.0), Vec2::new(w, grid_h));
-            ui.painter().text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                "Add channels with the ☆ in the Live tab, or press Edit order to add your own.",
-                text::regular(15.0),
-                theme::MUTED,
-            );
-            return Some(spot);
-        }
-        let grid = Rect::from_min_size(pos2(full.left(), header.bottom() + 14.0), Vec2::new(w, grid_h));
-        self.quick_grid(ui, grid, &shown);
+        self.quick_list(ui, list);
         Some(spot)
     }
 
@@ -70,52 +55,116 @@ impl App {
             .collect()
     }
 
-    fn quick_grid(&mut self, ui: &mut egui::Ui, rect: Rect, shown: &[usize]) {
-        let tile_w = (rect.width() - TILE_GAP * (COLS as f32 - 1.0)) / COLS as f32;
-        let mut action = None;
+    /// The provider's channel behind Quick Access entry `idx`, if any.
+    fn quick_stream(&self, idx: usize) -> Option<LiveStream> {
+        let ch = self.cfg.channels.get(idx)?;
+        if !ch.custom_url.trim().is_empty() {
+            return None;
+        }
+        self.catalog.as_ref()?.live(ch.stream_id.trim()).cloned()
+    }
+
+    /// Under the player: the channel playing, what's on now (with how far
+    /// in) and what's next.
+    fn quick_now_on(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let Some(idx) = self.quick_playing() else { return };
+        let name = self.cfg.channels[idx].name.clone();
+        let p = ui.painter().clone();
+        let stream = self.quick_stream(idx);
+        let logo = Rect::from_min_size(rect.min + Vec2::new(0.0, 4.0), Vec2::splat(56.0));
+        match &stream {
+            Some(s) => self.channel_logo(&p, logo, s),
+            None => initials_tile(&p, logo, &name),
+        }
+        let x = logo.right() + 16.0;
+        let w = (rect.right() - x).max(60.0);
+        let title = theme::fit_text(&p, &name, text::bold(18.0), theme::TEXT, w, 1);
+        p.galley(pos2(x, rect.top() + 2.0), title, theme::TEXT);
+
+        let progs = stream
+            .as_ref()
+            .and_then(|s| Some(self.guide.as_ref()?.programmes(&s.epg_id).to_vec()))
+            .unwrap_or_default();
+        let now = now_secs();
+        let Some(i) = progs.iter().position(|pr| pr.start <= now && now < pr.stop) else {
+            let msg = if stream.is_some() { "No programme info" } else { "Your own stream" };
+            p.text(pos2(x, rect.top() + 34.0), Align2::LEFT_TOP, msg, text::regular(13.0), theme::MUTED);
+            return;
+        };
+        let cur = &progs[i];
+        let when = format!("{} – {}", clock(cur.start), clock(cur.stop));
+        let wg = p.layout_no_wrap(when, text::regular(13.0), theme::MUTED);
+        let ww = wg.size().x;
+        p.galley(pos2(x, rect.top() + 34.0), wg, theme::MUTED);
+        let pt = theme::fit_text(&p, &cur.title, text::semibold(14.0), theme::TEXT, (w - ww - 14.0).max(40.0), 1);
+        p.galley(pos2(x + ww + 14.0, rect.top() + 33.0), pt, theme::TEXT);
+        let span = (cur.stop - cur.start).max(1) as f32;
+        let bar = Rect::from_min_size(pos2(x, rect.top() + 58.0), Vec2::new(w.min(420.0), 3.0));
+        theme::progress_bar(&p, bar, (now - cur.start) as f32 / span);
+        if let Some(next) = progs.get(i + 1) {
+            let text = format!("Next  {}  {}", clock(next.start), next.title);
+            let ng = theme::fit_text(&p, &text, text::regular(12.0), theme::MUTED, w, 1);
+            p.galley(pos2(x, rect.top() + 68.0), ng, theme::MUTED);
+        }
+    }
+
+    fn quick_list(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        ui.painter().rect(rect, 14, theme::CARD, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+
+        // Title, count and Edit order
+        let header = Rect::from_min_size(rect.min, Vec2::new(rect.width(), HEADER_HEIGHT)).shrink2(Vec2::new(16.0, 0.0));
+        let shown = self.shown_quick();
+        section_title(ui, pos2(header.left(), header.center().y - 13.0), "Quick Access", Some(shown.len()));
+        let mut right = child(ui, header, Layout::right_to_left(Align::Center));
+        let label = if self.quick.editing { "Done" } else { "Edit order" };
+        if theme::button(&mut right, Kind::Outline, None, label, None, 34.0, true).clicked() {
+            self.quick.editing = !self.quick.editing;
+            self.quick.dragging = None;
+        }
+        ui.painter().hline(rect.x_range(), rect.top() + HEADER_HEIGHT, Stroke::new(1.0_f32, theme::LINE));
+
+        let body = Rect::from_min_max(pos2(rect.left() + 1.0, rect.top() + HEADER_HEIGHT + 1.0), pos2(rect.right() - 1.0, rect.bottom() - 8.0));
+        if self.cfg.channels.is_empty() && !self.quick.editing {
+            let galley = ui.painter().layout(
+                "Add channels with the ☆ in the Live tab, or press Edit order to add your own.".into(),
+                text::regular(14.0),
+                theme::MUTED,
+                body.width() - 40.0,
+            );
+            ui.painter().galley(body.center() - galley.size() / 2.0, galley, theme::MUTED);
+            return;
+        }
+
         let editing = self.quick.editing;
-        let mut grid_ui = child(ui, rect, Layout::top_down(Align::Min));
-        let mut tile_rects: Vec<(usize, Rect)> = Vec::new();
-        egui::ScrollArea::vertical()
-            .id_salt("quick_grid")
-            .max_height(rect.height())
-            .auto_shrink([false, false])
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(&mut grid_ui, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::splat(TILE_GAP);
-                let tiles = shown.len() + usize::from(editing);
-                for row in 0..tiles.div_ceil(COLS) {
-                    ui.horizontal(|ui| {
-                        for slot in row * COLS..((row + 1) * COLS).min(tiles) {
-                            match shown.get(slot) {
-                                Some(&idx) => {
-                                    let (r, a) = self.quick_tile(ui, idx, tile_w);
-                                    tile_rects.push((idx, r));
-                                    if a.is_some() {
-                                        action = a;
-                                    }
-                                }
-                                None => {
-                                    if add_tile(ui, tile_w) {
-                                        self.open_editor(None);
-                                    }
-                                }
-                            }
-                        }
-                    });
+        let mut action = None;
+        let mut rows: Vec<(usize, Rect)> = Vec::new();
+        let mut list_ui = child(ui, body, Layout::top_down(Align::Min));
+        egui::ScrollArea::vertical().id_salt("quick_list").auto_shrink([false, false]).show(&mut list_ui, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            for (n, &idx) in shown.iter().enumerate() {
+                let last = n + 1 == shown.len() && !editing;
+                let (r, a) = self.quick_row(ui, idx, last);
+                rows.push((idx, r));
+                if a.is_some() {
+                    action = a;
                 }
-            });
+            }
+            if editing && add_row(ui) {
+                self.open_editor(None);
+            }
+        });
         self.quick.scroll_to_cursor = false;
         self.take_quick_drag(&ui.ctx().clone());
 
-        // Dragging in Edit order: show where the tile would land; drop it there.
+        // Dragging in Edit order: show where the row would land; drop it there.
         if let Some(from) = self.quick.dragging {
             let pointer = ui.ctx().pointer_latest_pos();
-            let target = pointer.and_then(|p| tile_rects.iter().find(|(_, r)| r.contains(p)).map(|(i, r)| (*i, *r)));
+            let target = pointer.and_then(|p| rows.iter().find(|(_, r)| r.contains(p)).map(|(i, r)| (*i, *r)));
             if let Some((to, r)) = target.filter(|(to, _)| *to != from) {
-                ui.painter().rect_stroke(r.expand(2.0), 13, Stroke::new(2.0_f32, theme::ACCENT), StrokeKind::Outside);
+                let y = if to > from { r.bottom() } else { r.top() };
+                ui.painter().hline(r.x_range(), y, Stroke::new(2.0_f32, theme::ACCENT));
                 if ui.ctx().input(|i| i.pointer.any_released()) {
-                    action = Some(TileAction::Move(from, to));
+                    action = Some(RowAction::Move(from, to));
                 }
             }
             if ui.ctx().input(|i| i.pointer.any_released()) {
@@ -124,10 +173,10 @@ impl App {
         }
 
         match action {
-            Some(TileAction::Play(i)) => self.play_channel(i),
-            Some(TileAction::Edit(i)) => self.open_editor(Some(i)),
-            Some(TileAction::Remove(i)) => self.remove_channel(i),
-            Some(TileAction::Move(from, to)) => {
+            Some(RowAction::Play(i)) => self.play_channel(i),
+            Some(RowAction::Edit(i)) => self.open_editor(Some(i)),
+            Some(RowAction::Remove(i)) => self.remove_channel(i),
+            Some(RowAction::Move(from, to)) => {
                 let ch = self.cfg.channels.remove(from);
                 self.cfg.channels.insert(to, ch);
                 self.quick.cursor = None;
@@ -137,13 +186,12 @@ impl App {
         }
     }
 
-    /// One tile: number, name, playing marker. In Edit order it can be
-    /// dragged and has edit / remove buttons.
-    fn quick_tile(&self, ui: &mut egui::Ui, idx: usize, width: f32) -> (Rect, Option<TileAction>) {
-        let ch = &self.cfg.channels[idx];
+    /// One row: logo and name on one line, the playing marker. In Edit order
+    /// it can be dragged and has edit / remove buttons.
+    fn quick_row(&mut self, ui: &mut egui::Ui, idx: usize, last: bool) -> (Rect, Option<RowAction>) {
         let editing = self.quick.editing;
         let sense = if editing { Sense::click_and_drag() } else { Sense::click() };
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, TILE_HEIGHT), sense);
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_HEIGHT), sense);
         let cursor = if editing { egui::CursorIcon::Grab } else { egui::CursorIcon::PointingHand };
         let resp = resp.on_hover_cursor(cursor);
         let hovered = ui.rect_contains_pointer(rect);
@@ -152,95 +200,99 @@ impl App {
             resp.scroll_to_me(None);
         }
         let dragged = self.quick.dragging == Some(idx);
-        let painter = ui.painter_at(rect);
-        let fill = match (playing, hovered) {
-            (true, _) => theme::SELECTED_BG,
-            (false, true) => theme::RAISED,
-            (false, false) => theme::CARD,
-        };
-        let line = if playing { theme::ACCENT } else { theme::LINE };
-        let alpha = if dragged { 0.4 } else { 1.0 };
-        painter.rect(rect, 12, fill.gamma_multiply(alpha), Stroke::new(1.0_f32, line), StrokeKind::Inside);
-        let num_color = if playing { theme::ACCENT } else { theme::MUTED };
-        painter.text(rect.min + Vec2::new(14.0, 12.0), Align2::LEFT_TOP, (idx + 1).to_string(), text::regular(12.0), num_color);
-        if playing && !editing {
-            let bars = Rect::from_center_size(pos2(rect.right() - 20.0, rect.top() + 20.0), Vec2::splat(12.0));
-            icons::paint(&painter, bars, Icon::Bars, theme::ACCENT);
+        let p = ui.painter().clone();
+        if playing {
+            p.rect_filled(rect, 0, theme::ACCENT_SOFT);
+            p.rect_filled(Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())), 0, theme::ACCENT);
+        } else if hovered {
+            p.rect_filled(rect, 0, theme::RAISED);
         }
-        let name = theme::fit_text(&painter, &ch.name, text::bold(13.0), theme::TEXT.gamma_multiply(alpha), width - 28.0, 3);
-        painter.galley(pos2(rect.left() + 14.0, rect.bottom() - 12.0 - name.size().y), name, theme::TEXT);
+        if !last {
+            p.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0_f32, theme::LINE));
+        }
+        let cy = rect.center().y;
+        let mut x = rect.left() + 14.0;
+        if editing {
+            icons::paint(&p, Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(12.0)), Icon::Grip, theme::DISABLED);
+            x += 22.0;
+        }
+        let logo = Rect::from_min_size(pos2(x, cy - LOGO / 2.0), Vec2::splat(LOGO));
+        let name = self.cfg.channels[idx].name.clone();
+        match self.quick_stream(idx) {
+            Some(s) => self.channel_logo(&p, logo, &s),
+            None => initials_tile(&p, logo, &name),
+        }
+
+        let right_room = if editing { 66.0 } else if playing { 34.0 } else { 14.0 };
+        let name_x = logo.right() + 12.0;
+        let name_w = (rect.right() - right_room - name_x).max(30.0);
+        let alpha = if dragged { 0.4 } else { 1.0 };
+        let color = if playing { theme::TEXT } else { theme::TEXT.gamma_multiply(0.92 * alpha) };
+        let g = theme::fit_text(&p, &name, text::semibold(14.0), color, name_w, 1);
+        p.galley(pos2(name_x, cy - g.size().y / 2.0), g, color);
 
         let mut action = None;
         if editing {
             if resp.drag_started() {
-                // `quick` is borrowed immutably here; the grid notes it via memory.
+                // The list notes it via memory (see `take_quick_drag`).
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("quick_drag"), idx));
             }
-            let corner = Rect::from_min_max(rect.left_top() + Vec2::new(6.0, 6.0), rect.right_top() + Vec2::new(-6.0, 32.0));
-            let mut buttons = child(ui, corner, Layout::right_to_left(Align::Min));
+            let corner = Rect::from_min_max(pos2(rect.right() - 66.0, cy - 13.0), pos2(rect.right() - 8.0, cy + 13.0));
+            let mut buttons = child(ui, corner, Layout::right_to_left(Align::Center));
             buttons.spacing_mut().item_spacing.x = 2.0;
             if theme::button(&mut buttons, Kind::Ghost, Some(Icon::Trash), "", None, 26.0, true).on_hover_text("Remove").clicked() {
-                action = Some(TileAction::Remove(idx));
+                action = Some(RowAction::Remove(idx));
             }
             if theme::button(&mut buttons, Kind::Ghost, Some(Icon::Pencil), "", None, 26.0, true).on_hover_text("Edit").clicked() {
-                action = Some(TileAction::Edit(idx));
+                action = Some(RowAction::Edit(idx));
             }
-            let grip = Rect::from_center_size(pos2(rect.left() + 34.0, rect.top() + 19.0), Vec2::splat(12.0));
-            icons::paint(&painter, grip, Icon::Grip, theme::DISABLED);
-        } else if resp.clicked() {
-            action = Some(TileAction::Play(idx));
+        } else {
+            if playing {
+                icons::paint(&p, Rect::from_center_size(pos2(rect.right() - 20.0, cy), Vec2::splat(12.0)), Icon::Bars, theme::ACCENT);
+            }
+            if resp.clicked() {
+                action = Some(RowAction::Play(idx));
+            }
         }
+        let resp = if editing { resp } else { resp.on_hover_text(&name) };
         resp.context_menu(|ui| {
             if ui.button("Play").clicked() {
-                action = Some(TileAction::Play(idx));
+                action = Some(RowAction::Play(idx));
                 ui.close_menu();
             }
             if ui.button("Edit").clicked() {
-                action = Some(TileAction::Edit(idx));
+                action = Some(RowAction::Edit(idx));
                 ui.close_menu();
             }
             ui.separator();
-            if ui.add_enabled(idx > 0, egui::Button::new("Move left")).clicked() {
-                action = Some(TileAction::Move(idx, idx - 1));
+            if ui.add_enabled(idx > 0, egui::Button::new("Move up")).clicked() {
+                action = Some(RowAction::Move(idx, idx - 1));
                 ui.close_menu();
             }
             let last = idx + 1 >= self.cfg.channels.len();
-            if ui.add_enabled(!last, egui::Button::new("Move right")).clicked() {
-                action = Some(TileAction::Move(idx, idx + 1));
+            if ui.add_enabled(!last, egui::Button::new("Move down")).clicked() {
+                action = Some(RowAction::Move(idx, idx + 1));
                 ui.close_menu();
             }
             ui.separator();
             if ui.button("Remove from Quick Access").clicked() {
-                action = Some(TileAction::Remove(idx));
+                action = Some(RowAction::Remove(idx));
                 ui.close_menu();
             }
         });
         (rect, action)
     }
 
-    /// Play the tile `step` away (arrow keys) among the shown ones. Up/down
-    /// past the grid's edge stay put, except down onto a shorter last row.
+    /// Play the channel `step` rows away (arrow keys) among the shown ones.
     pub(crate) fn move_quick_cursor(&mut self, step: isize) {
         let shown = self.shown_quick();
         if shown.is_empty() {
             return;
         }
         let from = self.quick.cursor.or(self.quick_playing()).and_then(|c| shown.iter().position(|&i| i == c));
-        let last = shown.len() - 1;
         let to = match from {
             None => 0,
-            Some(p) => {
-                let target = p as isize + step;
-                if target < 0 {
-                    p
-                } else if target as usize <= last {
-                    target as usize
-                } else if last / COLS > p / COLS {
-                    last
-                } else {
-                    p
-                }
-            }
+            Some(p) => (p as isize + step).clamp(0, shown.len() as isize - 1) as usize,
         };
         // Remembered even if it fails to play, so the next arrow moves on from it.
         self.quick.cursor = Some(shown[to]);
@@ -250,7 +302,7 @@ impl App {
         }
     }
 
-    /// Picks up a drag started on a tile this frame (see `quick_tile`).
+    /// Picks up a drag started on a row this frame (see `quick_row`).
     fn take_quick_drag(&mut self, ctx: &egui::Context) {
         if let Some(idx) = ctx.data_mut(|d| d.remove_temp::<usize>(egui::Id::new("quick_drag"))) {
             self.quick.dragging = Some(idx);
@@ -258,16 +310,24 @@ impl App {
     }
 }
 
-/// The tile after the last one in Edit order: add a channel or stream URL.
-fn add_tile(ui: &mut egui::Ui, width: f32) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, TILE_HEIGHT), Sense::click());
+/// A tinted tile with a channel's initials (own streams, or no list loaded).
+fn initials_tile(p: &egui::Painter, rect: Rect, name: &str) {
+    p.rect_filled(rect, 8, theme::placeholder(name));
+    let font = text::bold(if rect.width() > 48.0 { 18.0 } else { 13.0 });
+    p.text(rect.center(), Align2::CENTER_CENTER, initials(name), font, theme::TEXT);
+}
+
+/// The row after the last one in Edit order: add a channel or stream URL.
+fn add_row(ui: &mut egui::Ui) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_HEIGHT), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let hovered = resp.hovered();
-    let (fill, color) = if hovered { (theme::RAISED, theme::TEXT) } else { (Color32::TRANSPARENT, theme::MUTED) };
-    ui.painter().rect(rect, 12, fill, Stroke::new(1.0_f32, theme::LINE_STRONG), StrokeKind::Inside);
-    let galley = ui.painter().layout_no_wrap("Add".into(), text::semibold(13.0), color);
-    let icon = Rect::from_center_size(rect.center() - Vec2::new(0.0, 10.0), Vec2::splat(16.0));
-    icons::paint(ui.painter(), icon, Icon::Plus, color);
-    ui.painter().galley(pos2(rect.center().x - galley.size().x / 2.0, rect.center().y + 4.0), galley, color);
+    let color = if resp.hovered() { theme::TEXT } else { theme::MUTED };
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, 0, theme::RAISED);
+    }
+    let galley = ui.painter().layout_no_wrap("Add a channel or stream".into(), text::semibold(13.0), color);
+    let left = rect.left() + 20.0;
+    icons::paint(ui.painter(), Rect::from_center_size(pos2(left + 8.0, rect.center().y), Vec2::splat(14.0)), Icon::Plus, color);
+    ui.painter().galley(pos2(left + 26.0, rect.center().y - galley.size().y / 2.0), galley, color);
     resp.clicked()
 }

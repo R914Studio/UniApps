@@ -1,8 +1,4 @@
-//! Colors and hand-drawn widgets of the app's look. The colors follow the
-//! UniApps design language (docs/design-language.md in the UniApps folder),
-//! taken from UniView: dark green carries the structure, golden yellow marks
-//! whatever is active or interactive.
-
+//! Colors and hand-drawn widgets of the app's look: dark grays with a green accent.
 
 use crate::icons::{self, Icon};
 use crate::text;
@@ -13,50 +9,38 @@ use eframe::egui::{
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-/// Deepest layer: behind content, text fields.
-pub const BG: Color32 = Color32::from_rgb(0x0A, 0x1F, 0x19);
+pub const BG: Color32 = Color32::from_rgb(0x0E, 0x0F, 0x12);
 /// Header and channel list.
-pub const SURFACE: Color32 = Color32::from_rgb(0x0F, 0x3D, 0x2E);
+pub const SURFACE: Color32 = Color32::from_rgb(0x12, 0x14, 0x19);
 /// Cards: the player controls, quick switch tiles, dialogs.
-pub const CARD: Color32 = Color32::from_rgb(0x0F, 0x3D, 0x2E);
-/// Buttons and controls at rest.
-pub const RAISED: Color32 = Color32::from_rgb(0x14, 0x5A, 0x42);
-pub const LINE: Color32 = Color32::from_rgb(0x14, 0x5A, 0x42);
-/// Hover fill, borders, empty tracks.
-pub const LINE_STRONG: Color32 = Color32::from_rgb(0x1C, 0x6E, 0x51);
-/// Pressed fill and hover outlines (gold.deep).
-pub const LINE_STRONGER: Color32 = Color32::from_rgb(0x9C, 0x7A, 0x1E);
-pub const TEXT: Color32 = Color32::from_rgb(0xF3, 0xEB, 0xD3);
-pub const MUTED: Color32 = Color32::from_rgb(0x8F, 0xAE, 0x9E);
-/// text.muted at 45% over raised.
-pub const DISABLED: Color32 = Color32::from_rgb(0x4B, 0x80, 0x6B);
-/// gold: the accent for what is active, current or interactive.
-pub const ACCENT: Color32 = Color32::from_rgb(0xD4, 0xA7, 0x2C);
-/// gold.bright: labels on accent-marked controls, hover of gold things.
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0xF2, 0xC9, 0x4C);
-/// gold.deep: borders of panels and dialogs, pressed state.
-pub const GOLD_DEEP: Color32 = Color32::from_rgb(0x9C, 0x7A, 0x1E);
-/// Live means "on", so it is gold like every other active thing.
-pub const LIVE: Color32 = ACCENT;
-/// Selected rows, tabs, chips and the playing tile: raised fill with a gold
-/// outline and a gold.bright label, as in UniView.
-pub const SELECTED_BG: Color32 = RAISED;
-pub const SELECTED_LINE: Color32 = ACCENT;
+pub const CARD: Color32 = Color32::from_rgb(0x16, 0x18, 0x1D);
+pub const RAISED: Color32 = Color32::from_rgb(0x1F, 0x22, 0x29);
+pub const LINE: Color32 = Color32::from_rgb(0x22, 0x25, 0x2C);
+pub const LINE_STRONG: Color32 = Color32::from_rgb(0x2A, 0x2E, 0x37);
+pub const LINE_STRONGER: Color32 = Color32::from_rgb(0x3A, 0x3F, 0x4A);
+pub const TEXT: Color32 = Color32::from_rgb(0xEC, 0xEE, 0xF2);
+pub const MUTED: Color32 = Color32::from_rgb(0x9A, 0xA1, 0xAE);
+pub const DISABLED: Color32 = Color32::from_rgb(0x5A, 0x60, 0x6C);
+/// The green accent (UniApps leaf green).
+pub const ACCENT: Color32 = Color32::from_rgb(0x3F, 0xA5, 0x7A);
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x5B, 0xC0, 0x93);
+pub const LIVE: Color32 = Color32::from_rgb(0xD9, 0x2D, 0x33);
+pub const SELECTED_LINE: Color32 = Color32::from_rgb(0x23, 0x57, 0x3C);
 
 /// egui's own widgets (dialogs, menus, text fields) in the same colors.
 pub fn apply(ctx: &egui::Context) {
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = CARD;
-    v.window_stroke = Stroke::new(1.0_f32, GOLD_DEEP);
-    v.window_corner_radius = CornerRadius::same(10);
+    v.window_stroke = Stroke::new(1.0_f32, LINE_STRONG);
+    v.window_corner_radius = CornerRadius::same(14);
     v.menu_corner_radius = CornerRadius::same(10);
     v.extreme_bg_color = BG;
     v.faint_bg_color = SURFACE;
     v.code_bg_color = RAISED;
-    v.hyperlink_color = ACCENT;
-    v.selection.bg_fill = GOLD_DEEP;
-    v.selection.stroke = Stroke::new(1.0_f32, ACCENT_HOVER);
+    v.hyperlink_color = ACCENT_HOVER;
+    v.selection.bg_fill = SELECTED_LINE;
+    v.selection.stroke = Stroke::new(1.0_f32, ACCENT);
     v.text_cursor.stroke = Stroke::new(2.0_f32, ACCENT);
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = CARD;
@@ -65,15 +49,15 @@ pub fn apply(ctx: &egui::Context) {
     w.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     for (state, fill, line) in [
         (&mut w.inactive, RAISED, Stroke::NONE),
-        (&mut w.hovered, LINE_STRONG, Stroke::new(1.0_f32, ACCENT)),
-        (&mut w.active, GOLD_DEEP, Stroke::new(1.0_f32, GOLD_DEEP)),
+        (&mut w.hovered, LINE_STRONG, Stroke::new(1.0_f32, LINE_STRONGER)),
+        (&mut w.active, LINE_STRONGER, Stroke::new(1.0_f32, LINE_STRONGER)),
         (&mut w.open, RAISED, Stroke::new(1.0_f32, LINE_STRONG)),
     ] {
         state.bg_fill = fill;
         state.weak_bg_fill = fill;
         state.bg_stroke = line;
         state.fg_stroke = Stroke::new(1.5_f32, TEXT);
-        state.corner_radius = CornerRadius::same(6);
+        state.corner_radius = CornerRadius::same(8);
         state.expansion = 0.0;
     }
     ctx.set_visuals(v);
@@ -221,13 +205,12 @@ pub fn wide_button(
     let hovered = enabled && resp.hovered();
     let pressed = enabled && resp.is_pointer_button_down_on();
     let (fill, line) = match kind {
-        Kind::Outline => (if hovered { LINE_STRONG } else { RAISED }, Color32::TRANSPARENT),
+        Kind::Outline => (if hovered { RAISED } else { CARD }, LINE_STRONG),
         Kind::Soft => (if hovered { LINE_STRONG } else { RAISED }, Color32::TRANSPARENT),
-        Kind::Ghost => (if hovered { LINE_STRONG } else { Color32::TRANSPARENT }, Color32::TRANSPARENT),
+        Kind::Ghost => (if hovered { RAISED } else { Color32::TRANSPARENT }, Color32::TRANSPARENT),
     };
-    let fill = if pressed { GOLD_DEEP } else { fill };
-    let line = if hovered && !pressed { ACCENT } else { line };
-    let radius = 6;
+    let fill = if pressed { LINE_STRONGER } else { fill };
+    let radius = if height < 40.0 { 8 } else { 10 };
     let painter = ui.painter();
     painter.rect(rect, radius, fill, Stroke::new(1.0_f32, line), StrokeKind::Inside);
     let mut x = rect.center().x - content / 2.0;
@@ -254,18 +237,19 @@ pub fn wide_button(
     }
 }
 
-/// The big round play / pause button (primary-action style).
+/// The big round accent play / pause button.
 pub fn play_button(ui: &mut egui::Ui, paused: bool, enabled: bool) -> Response {
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(52.0), sense);
-    let fill = if enabled && resp.hovered() { LINE_STRONG } else { RAISED };
+    let fill = match (enabled, resp.hovered()) {
+        (false, _) => RAISED,
+        (true, true) => ACCENT_HOVER,
+        (true, false) => ACCENT,
+    };
     ui.painter().circle_filled(rect.center(), 26.0, fill);
-    if enabled {
-        ui.painter().circle_stroke(rect.center(), 25.0, Stroke::new(1.5_f32, ACCENT));
-    }
     let icon = if paused { Icon::Play } else { Icon::Pause };
     let nudge = if paused { Vec2::new(1.5, 0.0) } else { Vec2::ZERO };
-    let color = if enabled { ACCENT_HOVER } else { DISABLED };
+    let color = if enabled { BG } else { DISABLED };
     icons::paint(ui.painter(), Rect::from_center_size(rect.center() + nudge, Vec2::splat(20.0)), icon, color);
     if enabled {
         resp.on_hover_cursor(CursorIcon::PointingHand)
@@ -274,7 +258,7 @@ pub fn play_button(ui: &mut egui::Ui, paused: bool, enabled: bool) -> Response {
     }
 }
 
-/// A thin track with a gold fill and a gold.bright knob. Clicking or dragging
+/// A thin track with an accent fill and a white knob. Clicking or dragging
 /// sets `value`; the response is marked changed when it does.
 pub fn track_slider(ui: &mut egui::Ui, value: &mut f32, range: RangeInclusive<f32>, width: f32) -> Response {
     let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(width.max(40.0), 24.0), Sense::click_and_drag());
@@ -296,16 +280,24 @@ pub fn track_slider(ui: &mut egui::Ui, value: &mut f32, range: RangeInclusive<f3
     painter.rect_filled(track, 2, LINE_STRONG);
     painter.rect_filled(Rect::from_min_max(track.min, egui::pos2(knob_x, track.max.y)), 2, ACCENT);
     let r = if resp.hovered() || resp.dragged() { 8.0 } else { 7.0 };
-    painter.circle_filled(egui::pos2(knob_x, track.center().y), r, ACCENT_HOVER);
+    painter.circle_filled(egui::pos2(knob_x, track.center().y), r, Color32::WHITE);
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 
-/// Fill of selected chips, tabs and rows (same as SELECTED_BG).
-pub const ACCENT_SOFT: Color32 = SELECTED_BG;
+/// Dark green fill for selected chips, tabs and rows.
+pub const ACCENT_SOFT: Color32 = Color32::from_rgb(0x12, 0x30, 0x1F);
 
 /// Muted tile colors for channel initials and posters still loading.
-const PLACEHOLDERS: [Color32; 2] = [RAISED, LINE_STRONG];
+const PLACEHOLDERS: [Color32; 7] = [
+    Color32::from_rgb(0x1F, 0x3A, 0x2C),
+    Color32::from_rgb(0x22, 0x30, 0x48),
+    Color32::from_rgb(0x3A, 0x33, 0x22),
+    Color32::from_rgb(0x20, 0x3A, 0x34),
+    Color32::from_rgb(0x3E, 0x26, 0x26),
+    Color32::from_rgb(0x24, 0x40, 0x2F),
+    Color32::from_rgb(0x2E, 0x38, 0x24),
+];
 
 /// A placeholder color that stays the same for the same `seed`.
 pub fn placeholder(seed: &str) -> Color32 {
@@ -313,33 +305,36 @@ pub fn placeholder(seed: &str) -> Color32 {
     PLACEHOLDERS[(h % PLACEHOLDERS.len() as u64) as usize]
 }
 
-/// A pill to pick a filter (categories, seasons); gold-outlined while `on`.
+/// A pill to pick a filter (categories, seasons); green while `on`.
 pub fn chip(ui: &mut egui::Ui, label: &str, on: bool) -> Response {
-    let color = if on { ACCENT_HOVER } else { TEXT };
+    let color = if on { ACCENT } else { TEXT };
     let galley = ui.painter().layout_no_wrap(text::display(label).into_owned(), text::semibold(13.0), color);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 30.0, 36.0), Sense::click());
     let (fill, line) = match (on, resp.hovered()) {
         (true, _) => (ACCENT_SOFT, SELECTED_LINE),
-        (false, true) => (LINE_STRONG, ACCENT),
-        (false, false) => (RAISED, Color32::TRANSPARENT),
+        (false, true) => (RAISED, LINE_STRONGER),
+        (false, false) => (CARD, LINE_STRONG),
     };
     ui.painter().rect(rect, 18, fill, Stroke::new(1.0_f32, line), StrokeKind::Inside);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// The primary-action button (Watch, Play, Resume), at least `min_width` wide.
+/// A filled green button (Watch, Play, Resume), at least `min_width` wide.
 pub fn accent_button(ui: &mut egui::Ui, icon: Option<Icon>, label: &str, height: f32, min_width: f32, enabled: bool) -> Response {
-    let color = if enabled { ACCENT_HOVER } else { DISABLED };
+    let color = if enabled { BG } else { DISABLED };
     let galley = ui.painter().layout_no_wrap(label.to_string(), text::semibold(15.0), color);
     let icon_w = if icon.is_some() { 22.0 } else { 0.0 };
     let content = galley.size().x + icon_w;
     let size = Vec2::new((content + 48.0).max(min_width), height);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
-    let fill = if enabled && resp.hovered() { LINE_STRONG } else { RAISED };
-    let line = if enabled { ACCENT } else { Color32::TRANSPARENT };
-    ui.painter().rect(rect, 6, fill, Stroke::new(1.0_f32, line), StrokeKind::Inside);
+    let fill = match (enabled, resp.hovered()) {
+        (false, _) => RAISED,
+        (true, true) => ACCENT_HOVER,
+        (true, false) => ACCENT,
+    };
+    ui.painter().rect_filled(rect, 10, fill);
     let mut x = rect.center().x - content / 2.0;
     if let Some(ic) = icon {
         let r = Rect::from_center_size(egui::pos2(x + 7.0, rect.center().y), Vec2::splat(13.0));
@@ -354,7 +349,7 @@ pub fn accent_button(ui: &mut egui::Ui, icon: Option<Icon>, label: &str, height:
     }
 }
 
-/// A star toggle drawn in `rect` (no background): gold and filled when `on`.
+/// A star toggle drawn in `rect` (no background): green and filled when `on`.
 pub fn star(ui: &mut egui::Ui, rect: Rect, on: bool, id: egui::Id) -> Response {
     let resp = ui.interact(rect, id, Sense::click());
     let color = match (on, resp.hovered()) {
@@ -379,7 +374,7 @@ pub fn badge(painter: &Painter, pos: egui::Pos2, label: &str, fill: Color32, col
     rect
 }
 
-/// A thin progress bar: gold up to `fraction`.
+/// A thin progress bar: green up to `fraction`.
 pub fn progress_bar(painter: &Painter, rect: Rect, fraction: f32) {
     painter.rect_filled(rect, 2, LINE_STRONG);
     let filled = Rect::from_min_max(rect.min, egui::pos2(rect.left() + rect.width() * fraction.clamp(0.0, 1.0), rect.bottom()));

@@ -28,6 +28,7 @@ enum Do {
     Filter(Filter),
     Sort,
     Trailer(String),
+    Download(String, Episode),
 }
 
 impl App {
@@ -161,6 +162,7 @@ impl App {
             }
             Some(Do::Sort) => self.series.sort = self.series.sort.next(),
             Some(Do::Trailer(code)) => open_trailer(ui.ctx(), &code),
+            Some(Do::Download(series, ep)) => self.download_episode(&series, &ep),
             None => {}
         }
         spot
@@ -179,10 +181,10 @@ impl App {
             icons::paint(p, r, Icon::StarFilled, theme::ACCENT);
         }
         if s.rating > 0.0 {
-            theme::badge(p, pos2(rect.right() - 8.0, rect.top() + 8.0), &format!("★ {:.1}", s.rating), Color32::from_rgba_unmultiplied(0x0F, 0x3D, 0x2E, 230), theme::TEXT, true);
+            theme::badge(p, pos2(rect.right() - 8.0, rect.top() + 8.0), &format!("★ {:.1}", s.rating), Color32::from_black_alpha(230), Color32::WHITE, true);
         }
         if selected || resp.hovered() {
-            let line = if selected { theme::ACCENT_HOVER } else { theme::ACCENT };
+            let line = if selected { theme::ACCENT } else { theme::LINE_STRONGER };
             p.rect_stroke(rect, 10, Stroke::new(2.0_f32, line), StrokeKind::Inside);
         }
         let t = theme::fit_text(p, &s.title, text::semibold(13.0), theme::TEXT, w, 1);
@@ -258,9 +260,9 @@ impl App {
                 }
             }
             let shade = Rect::from_min_max(pos2(art.left(), art.center().y - 10.0), art.max);
-            theme::fade(&p, shade, theme::BG.gamma_multiply(0.85));
-            let title = theme::fit_text(&p, &s.title, text::bold(24.0), theme::TEXT, art.width() - 32.0, 2);
-            p.galley(pos2(art.left() + 16.0, art.bottom() - 14.0 - title.size().y), title, theme::TEXT);
+            theme::fade(&p, shade, Color32::from_black_alpha(210));
+            let title = theme::fit_text(&p, &s.title, text::bold(24.0), Color32::WHITE, art.width() - 32.0, 2);
+            p.galley(pos2(art.left() + 16.0, art.bottom() - 14.0 - title.size().y), title, Color32::WHITE);
         }
         let mut meta: Vec<String> = Vec::new();
         if !s.year.is_empty() {
@@ -278,9 +280,9 @@ impl App {
         }
         p.text(pos2(inner.left(), y), Align2::LEFT_TOP, meta.join("    "), text::regular(13.0), theme::MUTED);
         y += 24.0;
-        let plot = theme::fit_text(&p, &s.plot, text::regular(13.0), theme::TEXT, inner.width(), 3);
+        let plot = theme::fit_text(&p, &s.plot, text::regular(13.0), Color32::from_gray(205), inner.width(), 3);
         let plot_h = plot.size().y;
-        p.galley(pos2(inner.left(), y), plot, theme::TEXT);
+        p.galley(pos2(inner.left(), y), plot, Color32::from_gray(205));
         y += plot_h + 14.0;
 
         let mut todo = None;
@@ -365,7 +367,7 @@ impl App {
         let tex = self.images.get(&ep.image, Size::Poster);
         let p = ui.painter();
         if current {
-            p.rect(rect.shrink2(Vec2::new(0.0, 2.0)), 10, theme::SELECTED_BG, Stroke::new(1.5_f32, theme::SELECTED_LINE), StrokeKind::Inside);
+            p.rect_filled(rect.shrink2(Vec2::new(0.0, 2.0)), 10, theme::ACCENT_SOFT);
         } else if resp.hovered() {
             p.rect_filled(rect.shrink2(Vec2::new(0.0, 2.0)), 10, theme::RAISED);
         }
@@ -378,23 +380,27 @@ impl App {
         }
         if ep.image.is_empty() || resp.hovered() || current {
             p.rect_filled(thumb, 8, Color32::from_black_alpha(if ep.image.is_empty() { 0 } else { 120 }));
-            p.text(thumb.center(), Align2::CENTER_CENTER, format!("E{}", ep.num), text::bold(13.0), theme::TEXT);
+            p.text(thumb.center(), Align2::CENTER_CENTER, format!("E{}", ep.num), text::bold(13.0), Color32::WHITE);
         }
         let x = thumb.right() + 12.0;
         let play_x = rect.right() - 30.0;
-        let t = theme::fit_text(p, &ep.title, text::semibold(13.0), theme::TEXT, play_x - x - 16.0, 1);
+        let dl_rect = Rect::from_center_size(pos2(play_x - 40.0, rect.center().y), Vec2::splat(36.0));
+        let t = theme::fit_text(p, &ep.title, text::semibold(13.0), theme::TEXT, dl_rect.left() - x - 8.0, 1);
         p.galley(pos2(x, rect.top() + 12.0), t, theme::TEXT);
         let progress = self.library.get(&episode_key(&ep.id)).cloned();
         let dur = if ep.duration_secs > 0 { format_minutes(ep.duration_secs as f64) } else { String::new() };
         let dg = p.layout_no_wrap(dur, text::regular(12.0), theme::MUTED);
         let dw = dg.size().x;
         p.galley(pos2(x, rect.top() + 34.0), dg, theme::MUTED);
-        let bar = Rect::from_min_size(pos2(x + dw + 10.0, rect.top() + 41.0), Vec2::new((play_x - x - dw - 26.0).max(10.0), 3.0));
+        let bar = Rect::from_min_size(pos2(x + dw + 10.0, rect.top() + 41.0), Vec2::new((dl_rect.left() - x - dw - 18.0).max(10.0), 3.0));
         theme::progress_bar(p, bar, progress.as_ref().map_or(0.0, |p| if p.finished() { 1.0 } else { p.fraction() }));
         let color = if current || resp.hovered() { theme::ACCENT } else { theme::MUTED };
         icons::paint(p, Rect::from_center_size(pos2(play_x, rect.center().y), Vec2::splat(13.0)), Icon::Play, color);
         let resp = if ep.plot.is_empty() { resp } else { resp.on_hover_text(&ep.plot) };
         let mut todo = None;
+        if self.download_button(ui, dl_rect, &episode_key(&ep.id), false) {
+            todo = Some(Do::Download(s.id.clone(), ep.clone()));
+        }
         resp.context_menu(|ui| {
             if ui.button("Play").clicked() {
                 todo = Some(Do::Play(s.id.clone(), ep.clone(), false));
@@ -405,7 +411,7 @@ impl App {
                 ui.close_menu();
             }
         });
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if todo.is_none() && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             return Some(Do::Play(s.id.clone(), ep.clone(), false));
         }
         todo

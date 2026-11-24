@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod config;
+mod downloads;
 mod epg;
 mod icons;
 mod images;
@@ -83,10 +84,11 @@ enum Tab {
     Live,
     Movies,
     Series,
+    Downloads,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Quick, Tab::Live, Tab::Movies, Tab::Series];
+    const ALL: [Tab; 5] = [Tab::Quick, Tab::Live, Tab::Movies, Tab::Series, Tab::Downloads];
 
     fn label(self) -> &'static str {
         match self {
@@ -94,6 +96,7 @@ impl Tab {
             Tab::Live => "Live",
             Tab::Movies => "Movies",
             Tab::Series => "Series",
+            Tab::Downloads => "Downloads",
         }
     }
 
@@ -103,6 +106,7 @@ impl Tab {
             Tab::Live => Icon::Broadcast,
             Tab::Movies => Icon::Film,
             Tab::Series => Icon::Stack,
+            Tab::Downloads => Icon::Download,
         }
     }
 }
@@ -151,6 +155,13 @@ struct NowPlaying {
     preview: bool,
     /// Seconds in to start at (resuming, reconnecting).
     start_secs: f64,
+}
+
+/// What the delete confirmation is about.
+#[derive(Clone, PartialEq)]
+enum ConfirmDelete {
+    One(String),
+    All,
 }
 
 #[derive(Default)]
@@ -313,7 +324,13 @@ struct App {
     /// The big player over the current tab (Live, Movies, Series).
     player_view: bool,
     /// Search text of each tab.
-    search: [String; 4],
+    search: [String; 5],
+    /// Movies and episodes saved on the PC.
+    downloads: downloads::Downloads,
+    /// Downloads are held back because something plays online.
+    downloads_held: bool,
+    /// A delete waiting for "Delete" in the confirmation dialog.
+    confirm_delete: Option<ConfirmDelete>,
     quick: QuickState,
     live: LiveState,
     movies: VodState,
@@ -375,6 +392,9 @@ impl App {
             tab: Tab::Quick,
             player_view: false,
             search: Default::default(),
+            downloads: downloads::Downloads::new(&cc.egui_ctx),
+            downloads_held: false,
+            confirm_delete: None,
             quick: QuickState::default(),
             live: LiveState::default(),
             movies: VodState::default(),
@@ -667,7 +687,7 @@ impl App {
             media: Media::Movie { id: id.to_string() },
             title: m.title.clone(),
             subtitle: [m.year.as_str(), cat.movie_category(&m.category_id)].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · "),
-            url: self.creds.movie_url(id, &ext),
+            url: self.local_or(&movie_key(id), self.creds.movie_url(id, &ext)),
             image,
             quick: false,
             preview: false,
@@ -689,7 +709,7 @@ impl App {
             media: Media::Episode { series: series_id.to_string(), id: ep.id.clone() },
             title: format!("{} · S{} E{}", s.title, ep.season, ep.num),
             subtitle: ep.title.clone(),
-            url: self.creds.episode_url(&ep.id, &ep.ext),
+            url: self.local_or(&episode_key(&ep.id), self.creds.episode_url(&ep.id, &ep.ext)),
             image,
             quick: false,
             preview: false,
@@ -697,6 +717,80 @@ impl App {
         };
         self.play(np);
         self.player_view = self.now.is_some();
+    }
+
+    /// The downloaded copy of `key` if there is one, else `online`.
+    fn local_or(&self, key: &str, online: String) -> String {
+        self.downloads.local_path(key).map_or(online, |p| p.to_string_lossy().into_owned())
+    }
+
+    /// Plays a download from the PC (works offline, without the lists).
+    fn play_download(&mut self, item: &downloads::Item, from_start: bool) {
+        let Some(path) = self.downloads.local_path(&item.id) else { return };
+        let start_secs = match self.library.get(&item.id) {
+            Some(p) if p.resumable() && !from_start => p.pos - 5.0,
+            _ => 0.0,
+        };
+        let (media, title) = match item.kind {
+            downloads::Kind::Movie => (Media::Movie { id: item.media_id.clone() }, item.title.clone()),
+            downloads::Kind::Episode => (
+                Media::Episode { series: item.series_id.clone(), id: item.media_id.clone() },
+                format!("{} · S{} E{}", item.series_title, item.season, item.episode),
+            ),
+        };
+        let np = NowPlaying {
+            media,
+            title,
+            subtitle: item.subtitle.clone(),
+            url: path.to_string_lossy().into_owned(),
+            image: item.image.clone(),
+            quick: false,
+            preview: false,
+            start_secs,
+        };
+        self.play(np);
+        self.player_view = self.now.is_some();
+    }
+
+    fn download_movie(&mut self, id: &str) {
+        let Some(cat) = &self.catalog else { return };
+        let Some(m) = cat.movie(id) else { return };
+        let info = self.vod_info.get(&id.to_string()).cloned();
+        let ext = info.as_ref().map(|i| i.ext.clone()).filter(|e| !e.is_empty()).unwrap_or_else(|| m.ext.clone());
+        self.downloads.start(downloads::NewItem {
+            id: movie_key(id),
+            kind: downloads::Kind::Movie,
+            media_id: id.to_string(),
+            title: m.title.clone(),
+            subtitle: [m.year.as_str(), cat.movie_category(&m.category_id)].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · "),
+            image: m.poster.clone(),
+            series_id: String::new(),
+            series_title: String::new(),
+            season: 0,
+            episode: 0,
+            duration_secs: info.as_ref().map_or(0, |i| i.duration_secs as u64),
+            remote_url: self.creds.movie_url(id, &ext),
+            ext,
+        });
+    }
+
+    fn download_episode(&mut self, series_id: &str, ep: &Episode) {
+        let Some(s) = self.catalog.as_ref().and_then(|c| c.series(series_id)) else { return };
+        self.downloads.start(downloads::NewItem {
+            id: episode_key(&ep.id),
+            kind: downloads::Kind::Episode,
+            media_id: ep.id.clone(),
+            title: ep.title.clone(),
+            subtitle: ep.title.clone(),
+            image: if ep.image.is_empty() { s.cover.clone() } else { ep.image.clone() },
+            series_id: series_id.to_string(),
+            series_title: s.title.clone(),
+            season: ep.season,
+            episode: ep.num,
+            duration_secs: ep.duration_secs as u64,
+            remote_url: self.creds.episode_url(&ep.id, &ep.ext),
+            ext: ep.ext.clone(),
+        });
     }
 
     /// The episode after the one playing, if the series details are loaded.
@@ -905,7 +999,7 @@ impl App {
         egui::TopBottomPanel::top("header")
             .frame(
                 egui::Frame::new()
-                    .fill(theme::SURFACE)
+                    .fill(theme::BG)
                     .inner_margin(egui::Margin { left: 24, right: 24, top: 14, bottom: 14 })
                     .stroke(Stroke::new(1.0_f32, theme::LINE)),
             )
@@ -958,7 +1052,7 @@ impl App {
             .collect();
         let total = widths.iter().sum::<f32>() + 8.0 + 4.0 * 3.0;
         let (group, _) = ui.allocate_exact_size(Vec2::new(total, 48.0), Sense::hover());
-        ui.painter().rect(group, 10, theme::SURFACE, Stroke::new(1.0_f32, theme::GOLD_DEEP), StrokeKind::Inside);
+        ui.painter().rect(group, 12, theme::SURFACE, Stroke::new(1.0_f32, theme::LINE_STRONG), StrokeKind::Inside);
         let mut x = group.left() + 4.0;
         for (tab, w) in Tab::ALL.into_iter().zip(widths) {
             let rect = Rect::from_min_size(pos2(x, group.top() + 4.0), Vec2::new(w, 40.0));
@@ -966,12 +1060,11 @@ impl App {
             let resp = ui.interact(rect, ui.id().with(("tab", tab as u8)), Sense::click());
             let on = self.tab == tab && !self.player_view;
             let (fill, color) = match (on, resp.hovered()) {
-                (true, _) => (theme::SELECTED_BG, theme::ACCENT_HOVER),
-                (false, true) => (theme::LINE_STRONG, theme::TEXT),
+                (true, _) => (theme::ACCENT_SOFT, theme::ACCENT),
+                (false, true) => (theme::RAISED, theme::TEXT),
                 (false, false) => (Color32::TRANSPARENT, theme::MUTED),
             };
-            let line = if on { theme::SELECTED_LINE } else { Color32::TRANSPARENT };
-            ui.painter().rect(rect, 6, fill, Stroke::new(1.5_f32, line), StrokeKind::Inside);
+            ui.painter().rect_filled(rect, 9, fill);
             let icon = if on && tab == Tab::Quick { Icon::StarFilled } else { tab.icon() };
             let galley = ui.painter().layout_no_wrap(tab.label().into(), font.clone(), color);
             let content = 16.0 + 8.0 + galley.size().x;
@@ -1000,6 +1093,7 @@ impl App {
             (Tab::Live, None) => "Search channels".into(),
             (Tab::Movies, None) => "Search movies".into(),
             (Tab::Series, None) => "Search series".into(),
+            (Tab::Downloads, _) => "Search downloads".into(),
         };
         // A child Ui, so the field doesn't move the header's layout cursor.
         let field = Rect::from_min_max(pos2(rect.left() + 44.0, rect.top()), pos2(rect.right() - 12.0, rect.bottom()));
@@ -1083,8 +1177,8 @@ impl App {
                 return;
             }
             if !shift && (left || right || up || down) {
-                let cols = ui::quick::COLS as isize;
-                self.move_quick_cursor(if left { -1 } else if right { 1 } else if up { -cols } else { cols });
+                // The channel list: up / left = previous, down / right = next.
+                self.move_quick_cursor(if left || up { -1 } else { 1 });
                 return;
             }
         } else if self.tab == Tab::Live && !watching && !self.live.guide {
@@ -1336,6 +1430,12 @@ impl eframe::App for App {
         if self.player_view && self.now.is_none() {
             self.player_view = false;
         }
+        // Providers allow one connection: downloads wait while something plays online.
+        let online = self.now.as_ref().is_some_and(|n| n.url.starts_with("http"));
+        if online != self.downloads_held {
+            self.downloads_held = online;
+            self.downloads.hold(online);
+        }
         if let Some(pip) = &mut self.pip {
             if pip.place_pending {
                 pip.place_pending = false;
@@ -1347,7 +1447,7 @@ impl eframe::App for App {
             }
         }
 
-        let dialog_open = self.settings.is_some() || self.editor.is_some();
+        let dialog_open = self.settings.is_some() || self.editor.is_some() || self.confirm_delete.is_some();
         if !dialog_open {
             let (f11, esc) = ctx.input(|i| (i.key_pressed(egui::Key::F11), i.key_pressed(egui::Key::Escape)));
             if self.pip.is_some() {
@@ -1386,9 +1486,10 @@ impl eframe::App for App {
 
         self.settings_window(ctx);
         self.editor_window(ctx);
+        self.confirm_delete_window(ctx);
 
         // The native video window can't be drawn under egui dialogs, so hide it while they're open.
-        let dialog_open = self.settings.is_some() || self.editor.is_some();
+        let dialog_open = self.settings.is_some() || self.editor.is_some() || self.confirm_delete.is_some();
         if let Some(p) = &mut self.player {
             match spot {
                 Some(spot) if p.is_playing() && !dialog_open => {

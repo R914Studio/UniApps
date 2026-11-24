@@ -54,6 +54,12 @@ pub enum Icon {
     Grip,
     /// Arrows up and down: sort.
     Sort,
+    /// Arrow down onto a line: download, and the Downloads tab.
+    Download,
+    /// A check mark: downloaded.
+    Check,
+    /// A cross: cancel.
+    Close,
 }
 
 /// A frameless button showing `icon`; highlights on hover like other buttons.
@@ -105,7 +111,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                     painter.add(Shape::line(arc(p(1.5, 0.0), radius * s, 50.0), thin));
                 }
             } else {
-                let slash = Stroke::new(2.0 * s, crate::theme::ACCENT);
+                let slash = Stroke::new(2.0 * s, Color32::from_rgb(235, 85, 85));
                 painter.line_segment([p(-7.5, -7.5), p(7.5, 7.5)], slash);
             }
         }
@@ -299,6 +305,19 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.line_segment([p(-3.0, -6.0), p(-3.0, 6.0)], thin);
             painter.add(Shape::line(vec![p(0.5, 2.5), p(3.5, 6.0), p(6.5, 2.5)], thin));
             painter.line_segment([p(3.5, -6.0), p(3.5, 6.0)], thin);
+        }
+        Icon::Download => {
+            painter.line_segment([p(0.0, -7.0), p(0.0, 3.0)], thin);
+            painter.add(Shape::line(vec![p(-4.5, -1.5), p(0.0, 3.0), p(4.5, -1.5)], thin));
+            painter.add(Shape::line(vec![p(-6.5, 3.5), p(-6.5, 6.5), p(6.5, 6.5), p(6.5, 3.5)], thin));
+        }
+        Icon::Check => {
+            let thick = Stroke::new(2.0 * s, color);
+            painter.add(Shape::line(vec![p(-6.0, 0.5), p(-2.0, 4.5), p(6.0, -4.5)], thick));
+        }
+        Icon::Close => {
+            painter.line_segment([p(-5.0, -5.0), p(5.0, 5.0)], thin);
+            painter.line_segment([p(5.0, -5.0), p(-5.0, 5.0)], thin);
         }
     }
 }
