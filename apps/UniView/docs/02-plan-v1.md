@@ -4,8 +4,8 @@
 > - **Windows only** for now.
 > - **Rust first**: use a non-Rust component only where pure Rust would limit the app (and isolate it behind a trait).
 > - **Images only** in v1. Video is deferred, but the architecture leaves room for it.
-> - **No editing tools** (no crop/resize/draw). Instead: **live photo adjustments** (sharpness, clarity, curves, …) applied on the GPU, which you can **save** as a copy or over the original when leaving the photo (§1.4.1).
-> - **Slideshow** is in v1.
+> - **Photo editing** (2026-11-24): crop, rotate, straighten, light, colour, curves and detail in a side panel. Nothing is saved automatically and there is no save prompt: **Save** (asks before replacing the original) and **Save as** are in the menu. Leaving an edited photo (another image, closing the editor or the window) warns that the edits will be lost.
+> - **No slideshow** (dropped 2026-11-24, not planned).
 > - **English only** UI.
 > - **No installer yet**: the program is built and run from this folder; packaging comes later on request.
 > - **No sorting UI.** Files open in natural filename order (as Explorer shows them); Next/Prev walks the folder.
@@ -95,15 +95,6 @@ Saving details:
 - Set as wallpaper
 - Image info panel: dimensions, file size, format, bit depth, color profile, dates, EXIF (camera, lens, ISO, shutter, aperture, focal length; GPS shown as text only)
 
-### 1.5.1 Slideshow
-- Start/stop: **F5**, the ▶︎ slideshow button, or right-click → Slideshow. Starts from the current photo and goes fullscreen.
-- Interval: 3 s by default; `+` / `-` change it while running (1–60 s); Space pauses and resumes.
-- Order: folder order. Loop at the end (setting: loop / stop).
-- Fade transition (setting: fade / none).
-- A small overlay with the name and counter appears briefly, then hides; moving the mouse shows the controls.
-- Esc stops and returns to the previous window mode. Opening the Adjust panel pauses the slideshow.
-- Animated images play through at least one full loop before advancing.
-
 ### 1.6 Ease of use
 - Works with **zero configuration**; every action is in the right-click menu and has a shortcut
 - `F1` / `?` shows a shortcut overlay
@@ -147,7 +138,7 @@ Video · editing tools (crop/resize/draw) · sorting · thumbnail grid browser �
 ```
 
 - **Floating square-button bar** at the bottom center: 40×40 px buttons, 6 px corner radius, icon only, tooltip with the shortcut on hover.
-  Buttons: **Prev · Next · Fit · 100% · Rotate · Adjust · Info · Slideshow · Delete · Fullscreen** (10 buttons; the user can hide or reorder them). The Adjust button shows a small gold dot when the photo has unsaved adjustments.
+  Buttons: **Prev · Next · Fit · 100% · Rotate · Edit · Info · Delete · Fullscreen** (9 buttons; the user can hide or reorder them). The Adjust button shows a small gold dot when the photo has unsaved adjustments.
 - The bar and status text **fade out after 2 s of no mouse movement** and fade back in on movement, so the image gets the whole screen.
 - Large invisible click zones on the left and right edges (25% of the width) act as Prev/Next, with a faint arrow appearing on hover.
 - The Adjust and Info panels slide in from the right as overlays (the image doesn't jump); the image can optionally shrink to fit beside them.
@@ -244,7 +235,7 @@ JPEG, PNG/APNG, GIF, WebP, BMP, ICO/CUR, TIFF (multi-page), TGA, PNM, QOI, DDS, 
 | M3 | All formats | Animation, multi-page, SVG, AVIF, JXL, RAW, PSD, HEIC + WIC fallback, ICC, EXIF orientation |
 | M4 | Adjust panel | GPU pipeline: light/color sliders, sharpness, clarity, curves editor, histogram, before/after, presets |
 | M5 | Save adjustments | Leave/close prompt, Save a copy (`name-copy-HHMMSS`), Replace (Recycle Bin backup + atomic swap), full-res render, metadata kept |
-| M6 | Polish | Slideshow, info panel, file actions + undo delete, settings window, remappable keys, fullscreen/frameless, single instance, portable mode |
+| M6 | Polish | Info panel, file actions + undo delete, settings window, remappable keys, fullscreen/frameless, single instance, portable mode |
 | M7 | Finalize | Performance pass, testing on a big set of sample images. Runs from this folder via `cargo run --release` / `target\release\uniview.exe` |
 | — | Installer | Inno Setup: `installer/build-installer.ps1` → `installer/Output/UniView-Setup-<version>.exe` |
 
@@ -258,7 +249,8 @@ JPEG, PNG/APNG, GIF, WebP, BMP, ICO/CUR, TIFF (multi-page), TGA, PNM, QOI, DDS, 
 | 2026-11-23 | No editing tools; live adjustments with a save prompt (copy `name-copy-HHMMSS` / replace / don't save) on leaving or closing |
 | 2026-11-23 | No sorting; natural filename order |
 | 2026-11-23 | Minimal UI with square buttons; dark green + golden yellow |
-| 2026-11-23 | Slideshow included in v1 |
+| 2026-11-24 | Slideshow dropped; not planned |
+| 2026-11-24 | Photo editing added (crop, rotate, straighten, light, colour, curves, detail); Save / Save as from the menu, no save prompts, warnings before edits are lost |
 | 2026-11-23 | English only |
 | 2026-11-23 | Mouse wheel = zoom at the pointer (not navigation) |
 | 2026-11-23 | Installer (Inno Setup), publisher "Neowave": all users (Program Files, default) or only me; folder is choosable; Start menu + optional desktop shortcut; every image type ticked for "Open with" registration, then offer to open Windows Default Apps (Windows blocks setting defaults silently) |

@@ -11,6 +11,7 @@ image = { version = "0.25.10", default-features = false, features = [
     "bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp", "rayon",
 ] }
 natord = "1.0.9"
+rayon = "1.12.0"
 resvg = { version = "0.50.0", default-features = false }
 rfd = { version = "0.18.0", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }

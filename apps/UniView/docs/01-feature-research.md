@@ -109,7 +109,6 @@ Video player features (ImageGlass/IrfanView have only basic playback; we can do 
 - Normal window, **fullscreen** (F11 / double-click), **frameless/borderless** (ImageGlass) **[MVP]**
 - Window fits to the image size (auto-resize window) **[V1]**
 - Always on top **[V1]**
-- Slideshow mode (see §4) **[MVP]**
 - Remember window size, position and monitor **[MVP]**
 - Multiple windows or instances vs. a single instance (configurable) **[V1]**
 
@@ -134,12 +133,7 @@ Video player features (ImageGlass/IrfanView have only basic playback; we can do 
 ---
 
 ## 4. Slideshow
-- Start/pause with a configurable interval **[MVP]**
-- Order: sorted / random; loop **[MVP]**
-- Transitions (fade, none) **[V1]**
-- Show/hide the overlay (file name, counter) **[V1]**
-- Videos in a slideshow play to the end, or for N seconds **[V1/?]**
-- Per-folder recursive slideshow **[V1]**
+_Dropped (2026-11-24): UniView won't have a slideshow._
 
 ---
 

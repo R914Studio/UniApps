@@ -3,6 +3,8 @@
 
 mod app;
 mod decode;
+mod edit;
+mod editor;
 mod icons;
 mod library;
 mod loader;

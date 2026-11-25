@@ -4,6 +4,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
+    sync::mpsc::{Receiver, channel},
     time::Duration,
 };
 
@@ -15,6 +16,8 @@ use eframe::egui::{
 
 use crate::{
     decode::Decoded,
+    edit,
+    editor::{self, Editor},
     icons::{self, Icon},
     library::{self, file_name},
     loader::Loader,
@@ -77,6 +80,30 @@ enum Action {
     CancelDelete,
     UndoDelete,
     SetConfirmDelete(bool),
+    /// Open or close the edit panel.
+    ToggleEdit,
+    Save,
+    SaveAs,
+    Redo,
+    /// Yes / No in the open question (replace the file, lose the edits).
+    ConfirmYes,
+    ConfirmNo,
+}
+
+/// Something that would lose the edits, waiting for an answer.
+enum Leave {
+    Act(Action),
+    Open(PathBuf),
+    /// Closing the window.
+    Quit,
+}
+
+/// A question shown in the middle of the window.
+enum Confirm {
+    /// Save over the original file.
+    Overwrite,
+    /// Going elsewhere drops the edits.
+    Discard(Leave),
 }
 
 struct View {
@@ -127,6 +154,14 @@ pub struct UniView {
     last_deleted: Option<PathBuf>,
     /// Short message at the bottom of the window, and when it was shown.
     toast: Option<(String, f64)>,
+    /// The edit panel is open (it edits whatever image is shown).
+    edit_mode: bool,
+    editor: Option<Editor>,
+    confirm: Option<Confirm>,
+    /// A save running in the background: (file written, result).
+    saving: Option<Receiver<(PathBuf, Result<(), String>)>>,
+    /// The user agreed to lose the edits: let the window close.
+    quitting: bool,
 }
 
 impl UniView {
@@ -166,6 +201,11 @@ impl UniView {
             delete_prompt: None,
             last_deleted: None,
             toast: None,
+            edit_mode: false,
+            editor: None,
+            confirm: None,
+            saving: None,
+            quitting: false,
         }
     }
 
@@ -313,6 +353,11 @@ impl UniView {
     // ---------------------------------------------------------------- actions
 
     fn apply(&mut self, action: Action, ctx: &egui::Context, viewport: Rect) {
+        let leaves = matches!(action, Action::Next | Action::Prev | Action::First | Action::Last | Action::OpenDialog);
+        if leaves && self.editor.as_ref().is_some_and(Editor::changed) {
+            self.confirm = Some(Confirm::Discard(Leave::Act(action)));
+            return;
+        }
         let ppp = ctx.pixels_per_point();
         let img = self.current().cloned().and_then(|p| self.image_size(&p));
         let now = ctx.input(|i| i.time);
@@ -343,6 +388,16 @@ impl UniView {
                     self.zoom_to(s, anchor.unwrap_or(viewport.center()), viewport, ppp);
                 }
             }
+            Action::RotateCw | Action::RotateCcw if self.editor.is_some() => {
+                if let Some(ed) = &mut self.editor {
+                    ed.turn(action == Action::RotateCw);
+                }
+            }
+            Action::Flip if self.editor.is_some() => {
+                if let Some(ed) = &mut self.editor {
+                    ed.flip();
+                }
+            }
             Action::RotateCw | Action::RotateCcw => {
                 let d = if action == Action::RotateCw { 1 } else { 3 };
                 self.view.rotation = (self.view.rotation + d) % 4;
@@ -361,10 +416,59 @@ impl UniView {
             Action::Escape => {
                 if self.show_help {
                     self.show_help = false;
+                } else if let Some(ed) = self.editor.as_mut().filter(|e| e.cropping) {
+                    ed.cancel_crop();
                 } else if ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
                     ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
+                } else if self.edit_mode {
+                    self.apply(Action::ToggleEdit, ctx, viewport);
                 }
             }
+            Action::ToggleEdit => {
+                if !self.edit_mode {
+                    self.edit_mode = self.current().is_some();
+                } else if self.editor.as_ref().is_some_and(Editor::changed) {
+                    self.confirm = Some(Confirm::Discard(Leave::Act(Action::ToggleEdit)));
+                } else {
+                    self.edit_mode = false;
+                    self.editor = None;
+                }
+            }
+            Action::Save => match &self.editor {
+                Some(ed) if !ed.changed() => self.toast = Some(("No changes to save".into(), now)),
+                Some(ed) if !edit::can_write(&ed.path) => {
+                    self.toast = Some(("UniView can't save in this file's format — use Save as".into(), now));
+                }
+                Some(_) => self.confirm = Some(Confirm::Overwrite),
+                None => self.toast = Some(("Open the editor (E) to change the picture first".into(), now)),
+            },
+            Action::SaveAs => self.save_as(now),
+            Action::Redo => {
+                if let Some(ed) = &mut self.editor {
+                    ed.redo();
+                }
+            }
+            Action::ConfirmYes => match self.confirm.take() {
+                Some(Confirm::Overwrite) => {
+                    if let Some(path) = self.editor.as_ref().map(|e| e.path.clone()) {
+                        self.start_save(path, now);
+                    }
+                }
+                Some(Confirm::Discard(leave)) => {
+                    self.editor = None;
+                    match leave {
+                        Leave::Act(Action::ToggleEdit) => self.edit_mode = false,
+                        Leave::Act(a) => self.apply(a, ctx, viewport),
+                        Leave::Open(path) => self.open(path),
+                        Leave::Quit => {
+                            self.quitting = true;
+                            ctx.send_viewport_cmd(ViewportCommand::Close);
+                        }
+                    }
+                }
+                None => {}
+            },
+            Action::ConfirmNo => self.confirm = None,
             Action::OpenDialog => {
                 let mut dialog = rfd::FileDialog::new()
                     .set_title("Open image")
@@ -402,7 +506,10 @@ impl UniView {
                 }
             }
             Action::CancelDelete => self.delete_prompt = None,
-            Action::UndoDelete => self.undo_delete(now),
+            Action::UndoDelete => match &mut self.editor {
+                Some(ed) => ed.undo(),
+                None => self.undo_delete(now),
+            },
             Action::SetConfirmDelete(on) => {
                 self.settings.confirm_delete = on;
                 self.settings.save();
@@ -434,6 +541,88 @@ impl UniView {
         self.update_wanted();
         self.last_deleted = Some(path);
         self.toast = Some((format!("Moved {name} to the Recycle Bin   ·   Ctrl+Z to undo"), now));
+    }
+
+    /// Asks where to save an edited copy, then saves it.
+    fn save_as(&mut self, now: f64) {
+        let Some(ed) = &self.editor else {
+            self.toast = Some(("Open the editor (E) to change the picture first".into(), now));
+            return;
+        };
+        let path = ed.path.clone();
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "image".into());
+        let ext = if edit::can_write(&path) {
+            path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "png".into())
+        } else {
+            "png".into()
+        };
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Save a copy")
+            .set_file_name(format!("{stem} (edited).{ext}"))
+            .add_filter("JPEG", &["jpg", "jpeg"])
+            .add_filter("PNG", &["png"])
+            .add_filter("WebP (lossless)", &["webp"])
+            .add_filter("TIFF", &["tif", "tiff"])
+            .add_filter("BMP", &["bmp"]);
+        if let Some(dir) = path.parent() {
+            dialog = dialog.set_directory(dir);
+        }
+        // Windows' own dialog asks before replacing an existing file.
+        let Some(mut dest) = dialog.save_file() else { return };
+        if dest.extension().is_none() {
+            dest.set_extension(&ext);
+        }
+        if !edit::can_write(&dest) {
+            self.toast = Some(("UniView can't save in that format".into(), now));
+            return;
+        }
+        self.start_save(dest, now);
+    }
+
+    /// Saves the edits (applied to the full-size original) to `dest` on a
+    /// background thread.
+    fn start_save(&mut self, dest: PathBuf, now: f64) {
+        let Some(ed) = &self.editor else { return };
+        if self.saving.is_some() {
+            return;
+        }
+        let (src, edits) = (ed.path.clone(), ed.edits.clone());
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let result = edit::save(&src, &edits, &dest);
+            let _ = tx.send((dest, result));
+        });
+        self.saving = Some(rx);
+        self.toast = Some(("Saving…".into(), now + 60.0));
+    }
+
+    fn finish_save(&mut self, now: f64) {
+        let Some(rx) = &self.saving else { return };
+        let Ok((dest, result)) = rx.try_recv() else { return };
+        self.saving = None;
+        let name = file_name(&dest);
+        if let Err(e) = result {
+            self.toast = Some((format!("Couldn't save {name}: {e}"), now));
+            return;
+        }
+        if self.editor.as_ref().is_some_and(|e| e.path == dest) {
+            // Replaced the original: show the saved picture, nothing left to lose.
+            self.editor = None;
+            self.cache.remove(&dest);
+            self.toast = Some((format!("Saved {name}"), now));
+        } else {
+            self.toast = Some((format!("Saved a copy: {name}"), now));
+        }
+        if let Some(dir) = self.current().and_then(|p| p.parent()).map(Path::to_path_buf) {
+            let current = self.current().cloned();
+            if dest.parent() == Some(dir.as_path()) {
+                self.files = library::scan_dir(&dir);
+                if let Some(i) = current.and_then(|c| self.files.iter().position(|p| *p == c)) {
+                    self.index = i;
+                }
+            }
+        }
+        self.update_wanted();
     }
 
     /// Restore the most recently deleted file from the Recycle Bin.
@@ -475,6 +664,22 @@ impl UniView {
     }
 
     fn collect_input(&mut self, ctx: &egui::Context, viewport: Rect, actions: &mut Vec<Action>) {
+        // While a question is open, only Enter / Esc mean anything.
+        if self.confirm.is_some() {
+            ctx.input(|i| {
+                if i.key_pressed(Key::Enter) {
+                    actions.push(Action::ConfirmYes);
+                } else if i.key_pressed(Key::Escape) {
+                    actions.push(Action::ConfirmNo);
+                }
+            });
+            return;
+        }
+        if let Some(ed) = self.editor.as_mut().filter(|e| e.cropping)
+            && ctx.input(|i| i.key_pressed(Key::Enter))
+        {
+            ed.finish_crop();
+        }
         // While the delete dialog is open, only Enter / Esc mean anything.
         if self.delete_prompt.is_some() {
             ctx.input(|i| {
@@ -487,6 +692,7 @@ impl UniView {
             return;
         }
         let pointer_over = ctx.input(|i| i.pointer.hover_pos()).filter(|p| viewport.contains(*p));
+        let editing = self.edit_mode;
         ctx.input(|i| {
             // Each key press carries the modifiers held at that moment; use those
             // rather than the current state so quick chords (Ctrl+Z) are never missed.
@@ -510,6 +716,18 @@ impl UniView {
             }
             if ctrl_key(Key::Z) {
                 actions.push(Action::UndoDelete);
+            }
+            if ctrl_key(Key::Y) || ctrl_shift(Key::Z) {
+                actions.push(Action::Redo);
+            }
+            if ctrl_key(Key::S) {
+                actions.push(Action::Save);
+            }
+            if ctrl_shift(Key::S) {
+                actions.push(Action::SaveAs);
+            }
+            if pressed(Key::E) {
+                actions.push(Action::ToggleEdit);
             }
             if pressed(Key::ArrowRight) || pressed(Key::PageDown) {
                 actions.push(Action::Next);
@@ -578,7 +796,7 @@ impl UniView {
             // Mouse wheel (with or without Ctrl) and touchpad pinch: zoom at the cursor.
             for ev in &i.events {
                 match ev {
-                    Event::MouseWheel { unit, delta, .. } if pointer_over.is_some() => {
+                    Event::MouseWheel { unit, delta, .. } if pointer_over.is_some() && !editing => {
                         let notches = match unit {
                             MouseWheelUnit::Line => delta.y,
                             MouseWheelUnit::Page => delta.y * 3.0,
@@ -588,7 +806,7 @@ impl UniView {
                             actions.push(Action::ZoomBy(1.2f32.powf(notches), pointer_over));
                         }
                     }
-                    Event::Zoom(f) if pointer_over.is_some() => {
+                    Event::Zoom(f) if pointer_over.is_some() && !editing => {
                         actions.push(Action::ZoomBy(*f, pointer_over));
                     }
                     _ => {}
@@ -598,7 +816,11 @@ impl UniView {
         let dropped: Vec<PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if let Some(p) = dropped.into_iter().next() {
-            self.open(p);
+            if self.editor.as_ref().is_some_and(Editor::changed) {
+                self.confirm = Some(Confirm::Discard(Leave::Open(p)));
+            } else {
+                self.open(p);
+            }
         }
     }
 
@@ -774,17 +996,16 @@ impl UniView {
     fn draw_bar(&self, ui: &egui::Ui, viewport: Rect, alpha: f32, fullscreen: bool, actions: &mut Vec<Action>) -> bool {
         let has_image = self.current().is_some();
         // (icon, tooltip, action, enabled, active)
-        let buttons: [(Icon, &str, Option<Action>, bool, bool); 10] = [
+        let buttons: [(Icon, &str, Option<Action>, bool, bool); 9] = [
             (Icon::Prev, "Previous  (←)", Some(Action::Prev), has_image, false),
             (Icon::Next, "Next  (→)", Some(Action::Next), has_image, false),
-            (Icon::Fit, "Fit to window  (0)", Some(Action::Zoom(ZoomMode::Auto)), has_image,
-                matches!(self.view.mode, ZoomMode::Auto | ZoomMode::Fit)),
-            (Icon::Actual, "Actual size 100%  (1)", Some(Action::Zoom(ZoomMode::Actual)), has_image,
+            (Icon::Fit, "Fit to window  (2)", Some(Action::Zoom(ZoomMode::Fit)), has_image && !self.edit_mode,
+                self.view.mode == ZoomMode::Fit),
+            (Icon::Actual, "Actual size 100%  (1)", Some(Action::Zoom(ZoomMode::Actual)), has_image && !self.edit_mode,
                 self.view.mode == ZoomMode::Actual),
             (Icon::Rotate, "Rotate view  (R / Shift+R)", Some(Action::RotateCw), has_image, false),
-            (Icon::Adjust, "Adjust photo  (coming soon)", None, false, false),
+            (Icon::Adjust, "Edit photo  (E)", Some(Action::ToggleEdit), has_image, self.edit_mode),
             (Icon::Info, "Show info  (I)", Some(Action::ToggleInfo), true, self.show_info),
-            (Icon::Slideshow, "Slideshow  (coming soon)", None, false, false),
             (Icon::Delete, "Delete  (Del)", Some(Action::Delete), has_image, false),
             (Icon::Fullscreen, "Fullscreen  (F11)", Some(Action::ToggleFullscreen), true, fullscreen),
         ];
@@ -914,6 +1135,66 @@ impl UniView {
         }
     }
 
+    /// "Replace the original?" / "Lose your edits?"
+    fn draw_confirm(&self, ui: &egui::Ui, viewport: Rect, actions: &mut Vec<Action>) {
+        let Some(confirm) = &self.confirm else { return };
+        let name = self.editor.as_ref().map(|e| file_name(&e.path)).unwrap_or_default();
+        let quitting = matches!(confirm, Confirm::Discard(Leave::Quit));
+        let (title, line1, line2, yes, danger) = match confirm {
+            Confirm::Overwrite => (
+                "Replace the original?",
+                name,
+                "The edited picture will be saved over it. This can't be undone.".to_string(),
+                "Replace   (Enter)",
+                true,
+            ),
+            Confirm::Discard(_) => (
+                "Lose your edits?",
+                name,
+                "They haven't been saved. Use Save or Save as to keep them.".to_string(),
+                if quitting { "Close anyway   (Enter)" } else { "Lose edits   (Enter)" },
+                true,
+            ),
+        };
+        let p = ui.painter();
+        p.rect_filled(viewport, 0.0, Color32::from_black_alpha(140));
+        if ui.interact(viewport, Id::unique("confirm-backdrop"), Sense::click()).clicked() {
+            actions.push(Action::ConfirmNo);
+        }
+        let panel = Rect::from_center_size(viewport.center(), vec2(460.0, 170.0));
+        ui.interact(panel, Id::unique("confirm-panel"), Sense::click());
+        p.rect_filled(panel, 10.0, theme::SURFACE);
+        p.rect_stroke(panel, 10.0, Stroke::new(1.0, theme::GOLD_DEEP), StrokeKind::Inside);
+        let left = panel.left() + 24.0;
+        p.text(pos2(left, panel.top() + 28.0), Align2::LEFT_CENTER, title, FontId::proportional(18.0), theme::GOLD);
+        let mut name = line1;
+        if name.chars().count() > 50 {
+            name = format!("{}…", name.chars().take(49).collect::<String>());
+        }
+        p.text(pos2(left, panel.top() + 60.0), Align2::LEFT_CENTER, name, FontId::proportional(15.0), theme::TEXT);
+        p.text(pos2(left, panel.top() + 84.0), Align2::LEFT_CENTER, line2, FontId::proportional(13.0), theme::MUTED);
+        let bw = vec2(170.0, 36.0);
+        let no = Rect::from_min_size(pos2(panel.right() - 24.0 - 140.0, panel.bottom() - 20.0 - bw.y), vec2(140.0, bw.y));
+        let yes_rect = Rect::from_min_size(pos2(no.left() - 10.0 - bw.x, no.top()), bw);
+        for (rect, label, action, primary) in [(yes_rect, yes, Action::ConfirmYes, true), (no, "Cancel   (Esc)", Action::ConfirmNo, false)] {
+            let r = ui.interact(rect, Id::unique(("confirm-btn", primary)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            let fill = match (primary && danger, r.hovered()) {
+                (true, false) => theme::DANGER,
+                (true, true) => theme::DANGER_HOVER,
+                (false, false) => theme::RAISED,
+                (false, true) => theme::HOVER,
+            };
+            p.rect_filled(rect, 6.0, fill);
+            if primary {
+                p.rect_stroke(rect, 6.0, Stroke::new(1.5, theme::GOLD_BRIGHT), StrokeKind::Inside);
+            }
+            p.text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(14.0), theme::TEXT);
+            if r.clicked() {
+                actions.push(action);
+            }
+        }
+    }
+
     /// Short notice at the bottom of the window that fades out after a few seconds.
     fn draw_toast(&mut self, ui: &egui::Ui, viewport: Rect, now: f64) {
         const SHOW: f64 = 4.0;
@@ -946,6 +1227,10 @@ impl UniView {
             ("Double-click", "Toggle fit / 100%"),
             ("Drag", "Pan"),
             ("0  /  1  /  2  /  3", "Auto  /  100%  /  Fit  /  Fill"),
+            ("E", "Edit photo (crop, light, colour, curves)"),
+            ("Ctrl+S  /  Ctrl+Shift+S", "Save (replaces)  /  Save as"),
+            ("Ctrl+Z  /  Ctrl+Y", "Undo / redo an edit"),
+            ("Hold \\", "Compare with the original"),
             ("R  /  Shift+R  /  H", "Rotate right / left, flip"),
             ("F11  /  F  /  Esc", "Fullscreen on / off"),
             ("I", "Show / hide info"),
@@ -994,7 +1279,41 @@ impl eframe::App for UniView {
             self.last_activity = now;
         }
 
-        ui.painter().rect_filled(viewport, 0.0, theme::CANVAS);
+        self.finish_save(now);
+        // Closing the window (X, Alt+F4, taskbar) with unsaved edits: ask first.
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.quitting
+            && self.editor.as_ref().is_some_and(Editor::changed)
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.confirm = Some(Confirm::Discard(Leave::Quit));
+        }
+        // The editor follows the shown image (a fresh one for each picture).
+        if self.edit_mode {
+            match (self.current().cloned(), &self.editor) {
+                (None, _) => self.edit_mode = false,
+                (Some(p), ed) if ed.as_ref().is_none_or(|e| e.path != p) => {
+                    if let Some(Entry::Ready { data, .. }) = self.cache.get(&p) {
+                        let first = ed.is_none();
+                        let (turns, flip) = if first { (self.view.rotation, self.view.flip) } else { (0, false) };
+                        self.editor = Some(Editor::new(&ctx, p, &data.levels, turns, flip));
+                        self.view.rotation = 0;
+                        self.view.flip = false;
+                    }
+                }
+                _ => {}
+            }
+        } else {
+            self.editor = None;
+        }
+        let full = viewport;
+        let viewport = if self.edit_mode {
+            Rect::from_min_max(viewport.min, pos2(viewport.right() - editor::PANEL_WIDTH, viewport.bottom()))
+        } else {
+            viewport
+        };
+
+        ui.painter().rect_filled(full, 0.0, theme::CANVAS);
         let response = ui.allocate_rect(viewport, Sense::click_and_drag());
         let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
 
@@ -1006,6 +1325,10 @@ impl eframe::App for UniView {
             Some((path, true)) => {
                 if let Some(Entry::Failed(err)) = self.cache.get(path) {
                     Self::draw_message(ui, viewport, "Can't open this image", err);
+                } else if let Some(ed) = self.editor.as_mut().filter(|e| &e.path == path) {
+                    self.shown = Some(path.clone());
+                    ed.update(&ctx);
+                    ed.draw_picture(ui, viewport);
                 } else {
                     self.shown = Some(path.clone());
                     self.draw_image(ui, path, viewport);
@@ -1026,7 +1349,7 @@ impl eframe::App for UniView {
 
         // ---- pointer interaction on the image
         let has_image = current.is_some();
-        if has_image {
+        if has_image && !self.edit_mode {
             if response.dragged_by(PointerButton::Primary) {
                 self.view.pan += response.drag_delta();
                 ctx.set_cursor_icon(CursorIcon::Grabbing);
@@ -1052,6 +1375,8 @@ impl eframe::App for UniView {
         }
 
         let confirm_delete = self.settings.confirm_delete;
+        let edit_mode = self.edit_mode;
+        let changed = self.editor.as_ref().is_some_and(Editor::changed);
         response.context_menu(|ui| {
             ui.set_min_width(240.0);
             let item = |ui: &mut egui::Ui, actions: &mut Vec<Action>, label: &str, shortcut: &str, a: Action| {
@@ -1068,19 +1393,26 @@ impl eframe::App for UniView {
                 item(ui, a, "Next", "→", Action::Next);
                 item(ui, a, "Previous", "←", Action::Prev);
                 ui.separator();
-                item(ui, a, "Fit to window", "0", Action::Zoom(ZoomMode::Auto));
+                item(ui, a, "Fit to window", "2", Action::Zoom(ZoomMode::Fit));
+                item(ui, a, "Auto (small images at 100%)", "0", Action::Zoom(ZoomMode::Auto));
                 item(ui, a, "Actual size", "1", Action::Zoom(ZoomMode::Actual));
                 item(ui, a, "Fill window", "3", Action::Zoom(ZoomMode::Fill));
                 item(ui, a, "Rotate right", "R", Action::RotateCw);
                 item(ui, a, "Rotate left", "Shift+R", Action::RotateCcw);
                 item(ui, a, "Flip", "H", Action::Flip);
                 ui.separator();
+                item(ui, a, if edit_mode { "Close the editor" } else { "Edit photo" }, "E", Action::ToggleEdit);
+                ui.add_enabled_ui(changed, |ui| item(ui, a, "Save", "Ctrl+S", Action::Save));
+                ui.add_enabled_ui(edit_mode, |ui| item(ui, a, "Save as…", "Ctrl+Shift+S", Action::SaveAs));
+                ui.separator();
                 item(ui, a, "Show in Explorer", "Ctrl+E", Action::ShowInExplorer);
                 item(ui, a, "Copy file path", "Ctrl+Shift+C", Action::CopyPath);
                 ui.separator();
                 item(ui, a, "Delete", "Del", Action::Delete);
             }
-            item(ui, a, "Undo delete", "Ctrl+Z", Action::UndoDelete);
+            if !edit_mode {
+                item(ui, a, "Undo delete", "Ctrl+Z", Action::UndoDelete);
+            }
             let mut on = confirm_delete;
             if ui.checkbox(&mut on, "Ask before deleting").changed() {
                 a.push(Action::SetConfirmDelete(on));
@@ -1096,7 +1428,7 @@ impl eframe::App for UniView {
         let want_visible = !has_image || self.show_help || (idle < IDLE_HIDE_SECS && (pointer_in || !fullscreen));
         let mut alpha = ctx.animate_bool_with_time(Id::unique("controls-visible"), want_visible, 0.25);
         // Edge-hover chevrons
-        if has_image && alpha > 0.0 && let Some(hp) = ctx.input(|i| i.pointer.hover_pos()) {
+        if has_image && !self.edit_mode && alpha > 0.0 && let Some(hp) = ctx.input(|i| i.pointer.hover_pos()) {
             let x = (hp.x - viewport.left()) / viewport.width();
             let y = viewport.center().y;
             if x < EDGE_ZONE {
@@ -1139,10 +1471,38 @@ impl eframe::App for UniView {
 
         self.draw_toast(ui, viewport, now);
 
+        if self.edit_mode {
+            let panel = Rect::from_min_max(pos2(full.right() - editor::PANEL_WIDTH, full.top()), full.max);
+            ui.painter().rect_filled(panel, 0.0, theme::SURFACE);
+            ui.painter().line_segment([panel.left_top(), panel.left_bottom()], Stroke::new(1.0, theme::GOLD_DEEP));
+            let mut panel_ui = ui.new_child(egui::UiBuilder::new().max_rect(panel.shrink2(vec2(16.0, 14.0))));
+            match self.editor.as_mut() {
+                Some(ed) => {
+                    let out = ed.panel(&mut panel_ui);
+                    if out.save {
+                        actions.push(Action::Save);
+                    }
+                    if out.save_as {
+                        actions.push(Action::SaveAs);
+                    }
+                    if out.close {
+                        actions.push(Action::ToggleEdit);
+                    }
+                }
+                None => {
+                    panel_ui.label(egui::RichText::new("Loading…").color(theme::MUTED));
+                }
+            }
+        }
+
         if self.delete_prompt.is_some() {
             // The dialog is modal: drop anything the image area produced.
             actions.retain(|a| matches!(a, Action::ConfirmDelete | Action::CancelDelete));
             self.draw_delete_dialog(ui, viewport, &mut actions);
+        }
+        if self.confirm.is_some() {
+            actions.retain(|a| matches!(a, Action::ConfirmYes | Action::ConfirmNo));
+            self.draw_confirm(ui, full, &mut actions);
         }
 
         for a in actions {

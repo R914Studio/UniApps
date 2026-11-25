@@ -13,7 +13,6 @@ pub enum Icon {
     Rotate,
     Adjust,
     Info,
-    Slideshow,
     Delete,
     Fullscreen,
 }
@@ -71,13 +70,6 @@ pub fn paint(p: &Painter, icon: Icon, c: Pos2, color: Color32) {
             p.circle_stroke(c, 8.5, s);
             p.circle_filled(at(0.0, -4.0), 1.4, color);
             p.line_segment([at(0.0, -1.0), at(0.0, 4.5)], s);
-        }
-        Icon::Slideshow => {
-            p.add(Shape::convex_polygon(
-                vec![at(-5.0, -7.5), at(7.5, 0.0), at(-5.0, 7.5)],
-                color,
-                Stroke::NONE,
-            ));
         }
         Icon::Delete => {
             // trash can: lid, handle, body with two ribs
