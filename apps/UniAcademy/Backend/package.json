@@ -1,0 +1,15 @@
+{
+  "name": "@uniacademy/backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "UniAcademy's Convex backend: database, sign-in and server functions",
+  "scripts": {
+    "dev": "convex dev"
+  },
+  "dependencies": {
+    "@auth/core": "^0.41.3",
+    "@convex-dev/auth": "^2.1.0",
+    "convex": "^1.51.0"
+  }
+}

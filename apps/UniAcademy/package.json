@@ -1,0 +1,41 @@
+{
+  "name": "uniacademy",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "backend": "cd Backend && convex dev",
+    "web": "vite Web-App",
+    "build:web": "tsc --noEmit -p . && vite build Web-App",
+    "test": "node --experimental-strip-types --no-warnings --test \"Backend/tests/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p Backend/convex"
+  },
+  "dependencies": {
+    "@convex-dev/auth": "^2.1.0",
+    "@fontsource/almarai": "^5.3.0",
+    "@fontsource/cairo": "^5.3.0",
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/montserrat": "^5.3.0",
+    "@fontsource/noto-kufi-arabic": "^5.3.0",
+    "@fontsource/noto-sans-arabic": "^5.3.0",
+    "@fontsource/poppins": "^5.3.0",
+    "@fontsource/readex-pro": "^5.3.0",
+    "@fontsource/tajawal": "^5.3.0",
+    "convex": "^1.51.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.7",
+    "@types/react": "^19.3.1",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  },
+  "workspaces": [
+    "Backend"
+  ]
+}
