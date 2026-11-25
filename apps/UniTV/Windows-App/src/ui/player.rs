@@ -2,6 +2,7 @@
 //! the fullscreen and picture-in-picture views.
 
 use super::{child, format_duration};
+use crate::config::Picture;
 use crate::icons::{self, Icon};
 use crate::player::Timeline;
 use crate::theme::{self, Kind};
@@ -12,6 +13,15 @@ use std::time::Duration;
 /// Corner radius of the player card (the video's top corners follow it).
 pub const CARD_RADIUS: u8 = 14;
 const PIP_TOOLBAR_HEIGHT: f32 = 30.0;
+/// Seconds the fullscreen controls (and the mouse pointer) stay after the
+/// mouse stops moving.
+pub const FS_CONTROLS_SHOWN: f32 = 2.5;
+/// Height of the title line on top of the fullscreen controls.
+const FS_TITLE_HEIGHT: f32 = 40.0;
+
+fn picture_popup() -> egui::Id {
+    egui::Id::new("picture_popup")
+}
 const PIP_GRIP_SIZE: f32 = 18.0;
 
 impl App {
@@ -62,7 +72,6 @@ impl App {
         if timeline.is_none() {
             self.seek_drag = None;
         }
-        let vod = self.is_vod();
         let controls_h = self.controls_height();
         ui.painter().rect(card, CARD_RADIUS, theme::CARD, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
         let video = Rect::from_min_max(card.min + Vec2::splat(1.0), pos2(card.right() - 1.0, card.bottom() - controls_h));
@@ -77,10 +86,18 @@ impl App {
             self.unpreview();
             self.set_fullscreen(ctx, true);
         }
-        let holes = if self.is_playing() { self.video_badges(ui, video, timeline) } else { Vec::new() };
+        let mut holes = if self.is_playing() { self.video_badges(ui, video, timeline) } else { Vec::new() };
 
         let controls = Rect::from_min_max(pos2(card.left() + 18.0, video.bottom() + 14.0), pos2(card.right() - 18.0, card.bottom() - 16.0));
-        if controls_h > 100.0 {
+        self.controls(ui, ctx, controls, timeline);
+        holes.extend(self.picture_hole.take());
+        VideoSpot { rect: video, holes, radius: top as f32, round_bottom: false }
+    }
+
+    /// The seek row (if there is one) and the buttons, in `controls`.
+    fn controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, controls: Rect, timeline: Option<(Timeline, f64)>) {
+        let vod = self.is_vod();
+        if self.controls_height() > 100.0 {
             let row = Rect::from_min_size(controls.min, Vec2::new(controls.width(), 32.0));
             let mut ui = child(ui, row, Layout::left_to_right(Align::Center));
             match timeline {
@@ -92,7 +109,6 @@ impl App {
         let row = Rect::from_min_max(pos2(controls.left(), controls.bottom() - 52.0), controls.max);
         let mut row_ui = child(ui, row, Layout::left_to_right(Align::Center));
         self.control_row(&mut row_ui, ctx, timeline.map(|(tl, _)| tl));
-        VideoSpot { rect: video, holes, radius: top as f32, round_bottom: false }
     }
 
     /// LIVE (or how far behind) / PAUSED, and the name, over the video's top left.
@@ -260,13 +276,31 @@ impl App {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let fs = theme::button(ui, Kind::Ghost, Some(Icon::Fullscreen), "", None, 44.0, true);
-            if fs.on_hover_text("Full screen (F11)").clicked() {
+            let fs_tip = if self.fullscreen { "Leave full screen (Esc)" } else { "Full screen (F11)" };
+            if fs.on_hover_text(fs_tip).clicked() {
                 self.unpreview();
-                self.set_fullscreen(ctx, true);
+                self.set_fullscreen(ctx, !self.fullscreen);
             }
-            let pip = theme::button(ui, Kind::Ghost, Some(Icon::Pip), "", None, 44.0, self.is_playing());
-            if pip.on_hover_text("Picture in picture").clicked() {
-                self.enter_pip(ctx);
+            if !self.fullscreen {
+                let pip = theme::button(ui, Kind::Ghost, Some(Icon::Pip), "", None, 44.0, self.is_playing());
+                if pip.on_hover_text("Picture in picture").clicked() {
+                    self.enter_pip(ctx);
+                }
+            }
+            let pic = theme::button(ui, Kind::Ghost, Some(Icon::Contrast), "", None, 44.0, true);
+            if pic.clone().on_hover_text("Picture: AI upscaling, sharpness, brightness…").clicked() {
+                ui.memory_mut(|m| m.toggle_popup(picture_popup()));
+            }
+            let shown = egui::popup_above_or_below_widget(
+                ui,
+                picture_popup(),
+                &pic,
+                egui::AboveOrBelow::Above,
+                egui::PopupCloseBehavior::CloseOnClickOutside,
+                |ui| self.picture_panel(ui),
+            );
+            if shown.is_some() {
+                self.picture_hole = ctx.memory(|m| m.area_rect(picture_popup()));
             }
             self.volume_widgets(ui, 120.0, 44.0);
         });
@@ -372,9 +406,126 @@ impl App {
                 if resp.double_clicked() {
                     self.set_fullscreen(ctx, false);
                 }
-                VideoSpot { rect, holes: Vec::new(), radius: 0.0, round_bottom: false }
+                let mut holes: Vec<Rect> = self.fullscreen_controls(ui, ctx, rect).into_iter().collect();
+                holes.extend(self.picture_hole.take());
+                VideoSpot { rect, holes, radius: 0.0, round_bottom: false }
             })
             .inner
+    }
+
+    /// In fullscreen: the title and all the player's controls in a panel
+    /// that slides up from the bottom while the mouse moves (and stays
+    /// while the mouse is on it or the Picture panel is open). Returns where
+    /// it is, to be cut out of the video.
+    fn fullscreen_controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, screen: Rect) -> Option<Rect> {
+        let idle = ctx.input(|i| i.pointer.time_since_last_movement());
+        let picture_open = ctx.memory(|m| m.is_popup_open(picture_popup()));
+        let want = idle < FS_CONTROLS_SHOWN || self.fs_controls_hovered || picture_open;
+        let t = ctx.animate_bool_with_time(egui::Id::new("fs_controls"), want, 0.28);
+        if t <= 0.0 {
+            self.fs_controls_hovered = false;
+            return None;
+        }
+        // Ease out going up (fast, then settling), ease in going down.
+        let eased = if want { 1.0 - (1.0 - t).powi(3) } else { t * t };
+        let height = FS_TITLE_HEIGHT + self.controls_height();
+        let width = (screen.width() - 96.0).min(1280.0);
+        let rest = screen.bottom() - 32.0 - height;
+        let y = rest + (1.0 - eased) * (height + 48.0);
+        let panel = Rect::from_min_size(pos2(screen.center().x - width / 2.0, y), Vec2::new(width, height));
+        // Catch clicks on the panel's empty parts (no fullscreen toggling).
+        let _ = ui.interact(panel, ui.id().with("fs_controls_bg"), Sense::click());
+        ui.painter().rect(panel, 16, theme::CARD, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+        if let Some(now) = &self.now {
+            let title_rect = Rect::from_min_size(panel.min + Vec2::new(20.0, 12.0), Vec2::new(width - 40.0, FS_TITLE_HEIGHT - 12.0));
+            let mut job = egui::text::LayoutJob::default();
+            job.append(&text::display(&now.title), 0.0, egui::TextFormat::simple(text::bold(17.0), theme::TEXT));
+            if !now.subtitle.is_empty() {
+                job.append(&format!("   {}", text::display(&now.subtitle)), 0.0, egui::TextFormat::simple(text::regular(13.0), theme::MUTED));
+            }
+            job.wrap.max_width = title_rect.width();
+            job.wrap.max_rows = 1;
+            job.wrap.break_anywhere = true;
+            let galley = ui.painter().layout_job(job);
+            ui.painter().with_clip_rect(title_rect).galley(title_rect.left_top(), galley, theme::TEXT);
+        }
+        let timeline = self.timeline();
+        let controls = Rect::from_min_max(
+            pos2(panel.left() + 18.0, panel.top() + FS_TITLE_HEIGHT + 14.0),
+            pos2(panel.right() - 18.0, panel.bottom() - 16.0),
+        );
+        self.controls(ui, ctx, controls, timeline);
+        self.fs_controls_hovered = ctx.pointer_hover_pos().is_some_and(|p| panel.contains(p));
+        Some(panel.intersect(screen))
+    }
+
+    /// The Picture panel: AI upscaling and the other picture settings, one
+    /// set for everything that plays. Changes show at once.
+    fn picture_panel(&mut self, ui: &mut egui::Ui) {
+        let before = self.cfg.picture.clone();
+        let mut save = false;
+        ui.set_width(318.0);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Picture").font(text::bold(16.0)).color(theme::TEXT));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let changed = self.cfg.picture != Picture::default();
+                let reset = ui.add_enabled(changed, egui::Button::new(RichText::new("Reset").size(12.5).color(theme::ACCENT)).frame(false));
+                if reset.on_hover_text("Back to the recommended settings").clicked() {
+                    self.cfg.picture = Picture::default();
+                    save = true;
+                }
+            });
+        });
+        ui.label(RichText::new("Applies to everything you watch.").size(12.0).color(theme::MUTED));
+        ui.add_space(8.0);
+
+        let p = &mut self.cfg.picture;
+        let switches: [(&str, &str, &mut bool); 6] = [
+            ("AI upscaling (NVIDIA RTX)", "NVIDIA's AI makes the picture sharper and cleaner, up to your screen's resolution (at most 4K). Needs an NVIDIA RTX graphics card.", &mut p.ai_upscale),
+            ("RTX HDR", "NVIDIA's AI turns normal video into HDR. Only shows when HDR is turned on in Windows' display settings.", &mut p.rtx_hdr),
+            ("Deinterlace", "Removes the comb lines interlaced channels (often sports) show in motion. Other video is left alone.", &mut p.deinterlace),
+            ("Deband", "Smooths the stripes compressed streams show in skies and dark scenes.", &mut p.deband),
+            ("Sharper scaling", "High-quality filters for resizing the picture to the window.", &mut p.hq_scaling),
+            ("Smooth motion", "Matches the video to your screen's refresh rate and blends frames, for smoother pans and sports.", &mut p.smooth_motion),
+        ];
+        for (label, tip, on) in switches {
+            save |= switch_row(ui, label, tip, on);
+        }
+        ui.add_space(6.0);
+        ui.separator();
+        ui.add_space(4.0);
+        let sliders: [(&str, &mut f32, f32); 5] = [
+            ("Sharpness", &mut p.sharpness, 0.0),
+            ("Brightness", &mut p.brightness, -50.0),
+            ("Contrast", &mut p.contrast, -50.0),
+            ("Saturation", &mut p.saturation, -50.0),
+            ("Gamma", &mut p.gamma, -50.0),
+        ];
+        for (label, value, min) in sliders {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::new(86.0, 28.0), Sense::hover());
+                ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, text::regular(13.5), theme::TEXT);
+                let resp = theme::track_slider(ui, value, min..=if min == 0.0 { 100.0 } else { 50.0 }, 176.0);
+                let shown = if value.round() == 0.0 { "0".to_string() } else if min < 0.0 { format!("{:+.0}", value) } else { format!("{:.0}", value) };
+                ui.label(RichText::new(shown).size(12.5).color(theme::MUTED));
+                if resp.double_clicked() {
+                    *value = 0.0;
+                }
+                save |= resp.drag_stopped() || resp.clicked() || resp.double_clicked();
+            });
+        }
+        ui.add_space(2.0);
+        ui.label(RichText::new("Double-click a slider to reset it.").size(11.5).color(theme::MUTED));
+
+        if self.cfg.picture != before {
+            if let Some(player) = &self.player {
+                player.set_picture(Some(&before), &self.cfg.picture, self.picture_target);
+            }
+        }
+        if save {
+            self.save_config();
+        }
     }
 
     /// The picture-in-picture window: only the video. While the mouse is over
@@ -547,4 +698,24 @@ fn pip_tooltip(ctx: &egui::Context, bounds: Rect, text: &str, anchor: Rect) -> R
     painter.rect(tip, 4.0, visuals.window_fill, visuals.window_stroke, StrokeKind::Inside);
     painter.galley(tip.min + Vec2::new(6.0, 4.0), galley, visuals.text_color());
     tip
+}
+
+/// A setting with an on/off switch at the right. Returns true when flipped.
+fn switch_row(ui: &mut egui::Ui, label: &str, tip: &str, on: &mut bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
+    let t = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
+    let painter = ui.painter();
+    if resp.hovered() {
+        painter.rect_filled(rect.expand2(Vec2::new(4.0, 0.0)), 6, theme::ACCENT_SOFT);
+    }
+    painter.text(rect.left_center(), egui::Align2::LEFT_CENTER, label, text::regular(13.5), theme::TEXT);
+    let track = Rect::from_center_size(pos2(rect.right() - 19.0, rect.center().y), Vec2::new(36.0, 20.0));
+    painter.rect_filled(track, 10, theme::LINE.lerp_to_gamma(theme::ACCENT, t));
+    let knob = pos2(egui::lerp(track.left() + 10.0..=track.right() - 10.0, t), track.center().y);
+    painter.circle_filled(knob, 7.0, Color32::WHITE);
+    let clicked = resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+    if clicked {
+        *on = !*on;
+    }
+    clicked
 }

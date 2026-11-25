@@ -339,6 +339,12 @@ struct App {
     /// The UNITV wordmark shown in the header.
     logo: egui::TextureHandle,
     fullscreen: bool,
+    /// Height the AI upscaling enlarges to: the screen's, at most 4K.
+    picture_target: u32,
+    /// Where the Picture panel is this frame (cut out of the video).
+    picture_hole: Option<Rect>,
+    /// The mouse is over the fullscreen controls (keep them up).
+    fs_controls_hovered: bool,
     /// Keeps the window on screen when moved to a monitor with a different DPI.
     window_fit: Option<window_fit::WindowFit>,
     /// Seek slider value while it is being dragged (seconds behind live, or
@@ -402,6 +408,9 @@ impl App {
             now: None,
             logo: load_logo(&cc.egui_ctx),
             fullscreen: false,
+            picture_target: 1440,
+            picture_hole: None,
+            fs_controls_hovered: false,
             window_fit: None,
             seek_drag: None,
             pip: None,
@@ -576,6 +585,8 @@ impl App {
             timeshift_minutes: self.cfg.timeshift_minutes,
             vod: np.media.is_vod(),
             start_secs: np.start_secs,
+            picture: self.cfg.picture.clone(),
+            target_height: self.picture_target,
         };
         match player.play(&np.url, &np.title, opts) {
             Ok(()) => {
@@ -1465,13 +1476,28 @@ impl eframe::App for App {
             self.shortcuts(ctx);
         }
 
-        // Hide the mouse cursor in fullscreen once it has been still for a second.
-        if self.fullscreen && !dialog_open {
+        // Hide the mouse cursor (and the controls) in fullscreen once it has
+        // been still for a while, unless it rests on the controls.
+        if self.fullscreen && !dialog_open && !self.fs_controls_hovered {
             let idle = ctx.input(|i| i.pointer.time_since_last_movement());
-            if idle > 1.0 {
+            if idle > ui::player::FS_CONTROLS_SHOWN {
                 ctx.set_cursor_icon(egui::CursorIcon::None);
             } else {
-                ctx.request_repaint_after(Duration::from_secs_f32(1.05 - idle));
+                ctx.request_repaint_after(Duration::from_secs_f32(ui::player::FS_CONTROLS_SHOWN + 0.05 - idle));
+            }
+        }
+
+        // AI upscaling goes up to the screen's height (at most 4K).
+        let target = ctx.input(|i| {
+            let v = i.viewport();
+            v.monitor_size.map(|s| (s.y * v.native_pixels_per_point.unwrap_or(1.0)).round() as u32)
+        });
+        if let Some(target) = target.map(|t| t.clamp(720, 2160)) {
+            if target != self.picture_target {
+                self.picture_target = target;
+                if let Some(p) = &self.player {
+                    p.set_picture(None, &self.cfg.picture, target);
+                }
             }
         }
 

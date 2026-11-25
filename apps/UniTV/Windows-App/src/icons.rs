@@ -19,6 +19,8 @@ pub enum Icon {
     Reload,
     /// Settings: three slider lines with knobs.
     Sliders,
+    /// Picture settings: a circle, half filled (contrast).
+    Contrast,
     /// Circular arrow turning back (rewind).
     Back,
     /// Circular arrow turning forward.
@@ -187,6 +189,16 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Back => {
             painter.add(Shape::line(arc_deg(p(0.0, 0.0), 6.0 * s, -90.0, 220.0), thin));
             painter.add(Shape::line(vec![p(-6.0, -7.0), p(-6.0, -2.5), p(-1.5, -2.5)], thin));
+        }
+        Icon::Contrast => {
+            painter.circle_stroke(c, 6.5 * s, thin);
+            let half: Vec<_> = (0..=16)
+                .map(|k| {
+                    let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * k as f32 / 16.0;
+                    p(6.5 * a.cos(), 6.5 * a.sin())
+                })
+                .collect();
+            painter.add(Shape::convex_polygon(half, color, Stroke::NONE));
         }
         Icon::Sliders => {
             for (y, knob) in [(-5.0, 3.0), (0.0, -2.5), (5.0, 4.5)] {

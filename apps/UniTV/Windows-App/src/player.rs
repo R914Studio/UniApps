@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
+use crate::config::Picture;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -55,7 +56,7 @@ pub struct Timeline {
 }
 
 /// How to play a stream.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct PlayOpts {
     pub volume: f32,
     pub muted: bool,
@@ -66,6 +67,49 @@ pub struct PlayOpts {
     pub vod: bool,
     /// Start this many seconds in (movies being resumed).
     pub start_secs: f64,
+    pub picture: Picture,
+    /// Height in pixels the AI upscaling enlarges to (the screen's, max 4K).
+    pub target_height: u32,
+}
+
+/// mpv's add-ons for the picture settings, written next to the timeshift
+/// caches: a script (AI upscaling, RTX HDR, deinterlacing) and a shader
+/// (sharpness). Returns (script, shader).
+fn picture_files() -> Option<&'static (PathBuf, PathBuf)> {
+    static FILES: std::sync::OnceLock<Option<(PathBuf, PathBuf)>> = std::sync::OnceLock::new();
+    FILES
+        .get_or_init(|| {
+            let dir = std::env::temp_dir().join("UNITV-mpv");
+            std::fs::create_dir_all(&dir).ok()?;
+            let script = dir.join("unitv.lua");
+            let shader = dir.join("sharpen.glsl");
+            std::fs::write(&script, include_str!("mpv/unitv.lua")).ok()?;
+            std::fs::write(&shader, include_str!("mpv/sharpen.glsl")).ok()?;
+            Some((script, shader))
+        })
+        .as_ref()
+}
+
+fn yes(on: bool) -> &'static str {
+    if on { "yes" } else { "no" }
+}
+
+/// The picture settings as mpv properties.
+fn picture_props(p: &Picture) -> Vec<(&'static str, String)> {
+    let scaler = if p.hq_scaling { "ewa_lanczossharp" } else { "lanczos" };
+    vec![
+        ("brightness", format!("{:.0}", p.brightness)),
+        ("contrast", format!("{:.0}", p.contrast)),
+        ("saturation", format!("{:.0}", p.saturation)),
+        ("gamma", format!("{:.0}", p.gamma)),
+        ("deband", yes(p.deband).into()),
+        ("scale", scaler.into()),
+        ("cscale", scaler.into()),
+        ("interpolation", yes(p.smooth_motion).into()),
+        ("video-sync", if p.smooth_motion { "display-resample" } else { "audio" }.into()),
+        ("glsl-shader-opts", format!("sharpness={:.2}", p.sharpness / 100.0)),
+        ("target-colorspace-hint", if p.rtx_hdr { "yes" } else { "auto" }.into()),
+    ]
 }
 
 /// How mpv ended on its own.
@@ -220,7 +264,7 @@ impl Player {
 
     pub fn play(&mut self, url: &str, title: &str, opts: PlayOpts) -> Result<(), String> {
         self.stop();
-        let PlayOpts { volume, muted, timeshift_minutes, vod, start_secs } = opts;
+        let PlayOpts { volume, muted, timeshift_minutes, vod, start_secs, picture, target_height } = opts;
         let relay = (!vod && can_relay(url)).then(|| Relay::start(url).ok()).flatten();
         let url = relay.as_ref().map_or(url.to_string(), Relay::url);
         // The relay stays silent through outages, so mpv must wait for it (0 = no
@@ -253,6 +297,19 @@ impl Player {
         }
         if vod && start_secs > 1.0 {
             cmd.arg(format!("--start={start_secs:.0}"));
+        }
+        if let Some((script, shader)) = picture_files() {
+            cmd.arg(format!("--script={}", script.display()))
+                .arg(format!(
+                    "--script-opts=unitv-vsr={},unitv-hdr={},unitv-deint={},unitv-target={target_height}",
+                    yes(picture.ai_upscale),
+                    yes(picture.rtx_hdr),
+                    yes(picture.deinterlace)
+                ))
+                .arg(format!("--glsl-shaders={}", shader.display()));
+        }
+        for (name, value) in picture_props(&picture) {
+            cmd.arg(format!("--{name}={value}"));
         }
         let timeshift_secs = if vod { 0.0 } else { timeshift_minutes as f64 * 60.0 };
         if timeshift_secs > 0.0 {
@@ -443,6 +500,28 @@ impl Player {
             unsafe { ShowWindow(self.host, SW_HIDE) };
             self.visible = false;
         }
+    }
+
+    /// Applies picture settings to what's playing: only those that differ
+    /// from `old` (all of them without it).
+    pub fn set_picture(&self, old: Option<&Picture>, p: &Picture, target_height: u32) {
+        let before = old.map(picture_props).unwrap_or_default();
+        for (name, value) in picture_props(p) {
+            if before.iter().any(|(n, v)| *n == name && *v == value) {
+                continue;
+            }
+            let value = serde_json::to_string(&value).unwrap_or_default();
+            self.send(&format!(r#"{{"command":["set_property","{name}",{value}]}}"#));
+        }
+        if old.is_some_and(|o| (o.ai_upscale, o.rtx_hdr, o.deinterlace) == (p.ai_upscale, p.rtx_hdr, p.deinterlace)) {
+            return;
+        }
+        self.send(&format!(
+            r#"{{"command":["script-message","unitv-picture","{}","{}","{}","{target_height}"]}}"#,
+            yes(p.ai_upscale),
+            yes(p.rtx_hdr),
+            yes(p.deinterlace)
+        ));
     }
 
     pub fn set_volume(&self, volume: f32) {

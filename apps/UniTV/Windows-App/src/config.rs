@@ -14,6 +14,48 @@ pub struct Channel {
     pub custom_url: String,
 }
 
+/// Picture settings: one set for everything that plays (live, movies,
+/// series). Sliders run from -50 to 50 (0 = unchanged), sharpness 0 to 100.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Picture {
+    /// NVIDIA RTX Video Super Resolution, up to the screen's height (max 4K).
+    pub ai_upscale: bool,
+    /// NVIDIA RTX Video HDR (only shows when HDR is on in Windows).
+    pub rtx_hdr: bool,
+    /// Deinterlace interlaced streams (others are left alone).
+    pub deinterlace: bool,
+    /// Smooth out banding in gradients.
+    pub deband: bool,
+    /// High-quality scaling filters.
+    pub hq_scaling: bool,
+    /// Match the video to the screen's refresh rate and blend frames.
+    pub smooth_motion: bool,
+    pub sharpness: f32,
+    pub brightness: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+    pub gamma: f32,
+}
+
+impl Default for Picture {
+    fn default() -> Self {
+        Self {
+            ai_upscale: true,
+            rtx_hdr: false,
+            deinterlace: true,
+            deband: true,
+            hq_scaling: true,
+            smooth_motion: false,
+            sharpness: 0.0,
+            brightness: 0.0,
+            contrast: 0.0,
+            saturation: 0.0,
+            gamma: 0.0,
+        }
+    }
+}
+
 /// Where the picture-in-picture window was last, in physical pixels.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PipPlace {
@@ -48,6 +90,7 @@ pub struct Config {
     /// channel list takes the rest.
     pub live_categories_width: f32,
     pub live_panel_width: f32,
+    pub picture: Picture,
     /// Fixed slots from older versions, moved into `channels` on load.
     #[serde(rename = "slots", skip_serializing)]
     legacy_slots: Vec<Option<Channel>>,
@@ -69,6 +112,7 @@ impl Default for Config {
             live_category_order: Vec::new(),
             live_categories_width: crate::ui::live::CATEGORIES_WIDTH,
             live_panel_width: crate::ui::live::PANEL_WIDTH,
+            picture: Picture::default(),
             legacy_slots: Vec::new(),
         }
     }
