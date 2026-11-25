@@ -15,6 +15,9 @@ pub struct Settings {
     /// Unix seconds before which no password is tried.
     #[serde(default)]
     pub wait_until: u64,
+    /// Don't warn about files still open in other programs when closing.
+    #[serde(default)]
+    pub skip_open_files_warning: bool,
 }
 
 pub fn dir() -> PathBuf {

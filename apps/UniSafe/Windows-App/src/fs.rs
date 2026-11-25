@@ -67,6 +67,25 @@ pub struct Node {
 struct Index {
     next_id: Id,
     nodes: BTreeMap<Id, Node>,
+    /// How each folder was last shown (0 = list, 1 = thumbnails). Added
+    /// after the first version; older file lists are read with `IndexV1`.
+    views: BTreeMap<Id, u8>,
+}
+
+/// The file list as the first version wrote it (no folder views).
+#[derive(Deserialize)]
+struct IndexV1 {
+    next_id: Id,
+    nodes: BTreeMap<Id, Node>,
+}
+
+/// Reads a file list in the current format, or the first version's.
+fn decode_index(bytes: &[u8]) -> Option<Index> {
+    if let Ok(i) = postcard::from_bytes::<Index>(bytes) {
+        return Some(i);
+    }
+    let v1: IndexV1 = postcard::from_bytes(bytes).ok()?;
+    Some(Index { next_id: v1.next_id, nodes: v1.nodes, views: BTreeMap::new() })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -159,8 +178,8 @@ impl Fs {
                     bytes.extend_from_slice(&plain);
                 }
                 bytes.truncate(sb.index_len as usize);
-                fs.index = postcard::from_bytes(&bytes)
-                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "The safe's file list is damaged."))?;
+                fs.index = decode_index(&bytes)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "The safe's file list is damaged."))?;
                 fs.generation = sb.generation;
                 fs.index_blocks = sb.index_blocks;
             }
@@ -263,6 +282,20 @@ impl Fs {
         self.free.extend(before..before + blocks);
         self.dirty = true;
         self.commit()
+    }
+
+    /// How folder `dir` was last shown: `Some(true)` = thumbnails.
+    pub fn view(&self, dir: Id) -> Option<bool> {
+        self.index.views.get(&dir).map(|&v| v == 1)
+    }
+
+    /// Remembers how folder `dir` is shown (saved with the next commit).
+    pub fn set_view(&mut self, dir: Id, thumbnails: bool) {
+        let v = u8::from(thumbnails);
+        if self.index.views.get(&dir) != Some(&v) {
+            self.index.views.insert(dir, v);
+            self.dirty = true;
+        }
     }
 
     // ---------- Looking things up ----------
@@ -425,6 +458,7 @@ impl Fs {
         }
         self.release(&n.blocks);
         self.index.nodes.remove(&id);
+        self.index.views.remove(&id);
         self.names.remove(&(n.parent, key(&n.name)));
         self.touch(n.parent);
         self.dirty = true;
@@ -712,6 +746,33 @@ mod tests {
         assert_eq!(fs.node(fs.resolve("big").unwrap()).unwrap().size, 35 * BLOCK as u64);
         // Safe 1 is untouched by safe 2 growing.
         assert!(open_safe(&path, "one").list(ROOT).unwrap().is_empty());
+    }
+
+    #[test]
+    fn folder_views_are_remembered_and_old_file_lists_still_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = new_safe(dir.path());
+        {
+            let mut fs = open_safe(&path, "one");
+            let photos = fs.mkdir(ROOT, "Photos").unwrap();
+            fs.set_view(photos, true);
+            fs.commit().unwrap();
+        }
+        let fs = open_safe(&path, "one");
+        let photos = fs.resolve("Photos").unwrap();
+        assert_eq!(fs.view(photos), Some(true));
+        assert_eq!(fs.view(ROOT), None);
+
+        // A file list written by the first version (without views).
+        #[derive(Serialize)]
+        struct OldIndex<'a> {
+            next_id: Id,
+            nodes: &'a BTreeMap<Id, Node>,
+        }
+        let old = postcard::to_allocvec(&OldIndex { next_id: fs.index.next_id, nodes: &fs.index.nodes }).unwrap();
+        let read = decode_index(&old).expect("old format still reads");
+        assert_eq!(read.nodes.len(), fs.index.nodes.len());
+        assert!(read.views.is_empty());
     }
 
     #[test]

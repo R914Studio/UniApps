@@ -15,7 +15,6 @@ pub enum Icon {
     List,
     Grid,
     Gear,
-    Lock,
     Hourglass,
     Drive,
 }
@@ -79,20 +78,6 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 p.line_segment([pt(5.0 * a.cos(), 5.0 * a.sin()), pt(7.0 * a.cos(), 7.0 * a.sin())], Stroke::new(2.0 * s, color));
             }
             p.circle_stroke(c, 5.0 * s, line);
-        }
-        Icon::Lock => {
-            p.add(Shape::line(
-                (0..=12).map(|i| {
-                    let a = std::f32::consts::PI + std::f32::consts::PI * i as f32 / 12.0;
-                    pt(4.0 * a.cos(), -2.0 + 4.0 * a.sin())
-                })
-                .chain([pt(4.0, -2.0)])
-                .collect(),
-                line,
-            ));
-            p.line_segment([pt(-4.0, -2.0), pt(-4.0, 0.0)], line);
-            p.line_segment([pt(4.0, -2.0), pt(4.0, 0.0)], line);
-            p.rect_filled(Rect::from_min_max(pt(-6.0, 0.0), pt(6.0, 7.0)), 1.5 * s, color);
         }
         Icon::Hourglass => {
             p.line_segment([pt(-5.0, -7.0), pt(5.0, -7.0)], line);

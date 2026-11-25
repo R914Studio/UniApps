@@ -8,6 +8,7 @@ mod clipboard;
 mod container;
 mod crypto;
 mod drive;
+mod dragout;
 mod explorer;
 mod fs;
 mod icons;
@@ -17,6 +18,7 @@ mod shred;
 mod text;
 mod theme;
 mod transfer;
+mod vault;
 
 pub const GB: u64 = 1024 * 1024 * 1024;
 
@@ -42,14 +44,18 @@ fn main() -> eframe::Result<()> {
     if setup && settings::Settings::load().safe_path.is_some_and(|p| p.exists()) {
         return Ok(());
     }
-    let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("UniSafe")
-            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("valid app icon"))
-            .with_inner_size([960.0, 600.0])
-            .with_min_inner_size([640.0, 480.0])
-            .with_drag_and_drop(true),
-        ..Default::default()
+    let viewport = eframe::egui::ViewportBuilder::default()
+        .with_title("UniSafe")
+        .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("valid app icon"))
+        .with_drag_and_drop(true)
+        .with_transparent(true);
+    // Setup (from the installer) is a normal window; the password screen is a
+    // small borderless glass panel floating on the desktop.
+    let viewport = if setup {
+        viewport.with_inner_size([960.0, 600.0]).with_min_inner_size([640.0, 480.0])
+    } else {
+        viewport.with_inner_size([360.0, 480.0]).with_decorations(false).with_resizable(false)
     };
+    let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
     eframe::run_native("UniSafe", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, setup)))))
 }

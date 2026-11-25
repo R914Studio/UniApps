@@ -64,15 +64,19 @@ From then on all three passwords keep working: passwords 1 and 2 open their (emp
 
 Whenever UniSafe deletes a file **outside the safe** (originals you moved in, files you cut, anything it wrote itself), it:
 
-1. overwrites the whole file with random data and forces it to disk,
-2. renames it to a random name and shrinks it to 0 bytes,
-3. deletes it.
+1. turns off NTFS compression if the file uses it (otherwise the overwrite could land elsewhere on the disk),
+2. overwrites the file's hidden extra parts (NTFS alternate data streams, e.g. the "downloaded from" note Windows adds) and then the whole file with random data, forcing each to disk,
+3. shrinks it to 0 bytes, sets its dates to 1 January 1980 and renames it to a random name, so its size, dates and name don't linger in the disk's index,
+4. deletes it. Folders are emptied this way, renamed to a random name and removed.
+
+One pass of random data is the method: on today's hard disks a single overwrite can't be recovered (NIST SP 800-88), so more passes only add time.
 
 Inside the safe, deleted files' space is overwritten with random data, so nothing is left in the safe file either.
 
 **Honest limits** (shown once in Help):
 
 - **SSDs and USB flash** move data around internally, so overwriting can't guarantee old copies are gone. Using BitLocker (full-disk encryption) as well covers this.
+- **Copies Windows keeps elsewhere**: shadow copies / System Restore, File History or other backups, OneDrive or other cloud sync (and its own recycle bin) may still hold a version of the original.
 - **Other programs keep their own copies**: Word's autosave and recent-files list, Windows' thumbnail cache if you browse `S:` in Explorer, browser caches… UniSafe can't wipe those. Using UniSafe's own window for browsing pictures avoids the thumbnail cache.
 
 ## 8. Security design

@@ -83,6 +83,16 @@ mod tests {
     use super::*;
     use crate::fs::ROOT;
 
+    /// Makes a real-strength safe for trying the app by hand:
+    /// `UNISAFE_TEST_SAFE=<file> cargo test --release make_test_safe -- --ignored`
+    /// (passwords "test1", "test2", "wipe").
+    #[test]
+    #[ignore]
+    fn make_test_safe() {
+        let path = std::env::var_os("UNISAFE_TEST_SAFE").expect("UNISAFE_TEST_SAFE");
+        create(Path::new(&path), [64 * BLOCK as u64 * 16, 16 * BLOCK as u64], ["test1", "test2", "wipe"], KdfCost::STRONG, &mut |_| {}).unwrap();
+    }
+
     fn new(dir: &Path) -> std::path::PathBuf {
         let path = dir.join("safe.bin");
         create(&path, [4 * BLOCK as u64, 2 * BLOCK as u64], ["one", "two", "wipe"], KdfCost::TEST, &mut |_| {}).unwrap();

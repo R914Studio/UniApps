@@ -8,8 +8,8 @@ use crate::icons::{self, Icon};
 use crate::safe::{self, Opened};
 use crate::settings::Settings;
 use crate::theme::{self, Look};
-use crate::{text, GB};
-use eframe::egui::{self, vec2, Align, Align2, Layout, Rect, RichText, Stroke, Vec2};
+use crate::{text, vault, GB};
+use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Layout, Rect, RichText, Stroke, Vec2};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -50,6 +50,8 @@ struct Unlock {
     wiping: Arc<AtomicBool>,
     message: String,
     focus: bool,
+    /// When the last wrong password was entered (for the shake).
+    shaken: Option<std::time::Instant>,
 }
 
 pub struct App {
@@ -58,6 +60,8 @@ pub struct App {
     settings: Settings,
     screen: Screen,
     logo: egui::TextureHandle,
+    /// The padlock icon, for the password screen's dial.
+    icon: egui::TextureHandle,
 }
 
 impl App {
@@ -67,6 +71,9 @@ impl App {
         let png = eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo.png")).expect("valid logo");
         let image = egui::ColorImage::from_rgba_unmultiplied([png.width as usize, png.height as usize], &png.rgba);
         let logo = ctx.load_texture("logo", image, egui::TextureOptions::LINEAR);
+        let png = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("valid icon");
+        let image = egui::ColorImage::from_rgba_unmultiplied([png.width as usize, png.height as usize], &png.rgba);
+        let icon = ctx.load_texture("icon", image, egui::TextureOptions::LINEAR);
         let settings = Settings::load();
         let screen = if setup {
             Screen::Welcome
@@ -75,7 +82,7 @@ impl App {
         } else {
             Screen::NotSetUp
         };
-        App { setup, settings, screen, logo }
+        App { setup, settings, screen, logo, icon }
     }
 
     fn logo(&self, ui: &mut egui::Ui, height: f32) {
@@ -107,15 +114,16 @@ impl App {
 
     fn message(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, title: &str, detail: &str, close: bool) {
         let logo = self.logo.clone();
-        centered_column(ui, 460.0, |ui| {
-            ui.add_space(110.0);
-            draw_logo(ui, &logo, 64.0);
-            ui.add_space(26.0);
+        let small = ui.available_width() < 420.0;
+        centered_column(ui, if small { 280.0 } else { 460.0 }, |ui| {
+            ui.add_space(if small { 70.0 } else { 110.0 });
+            draw_logo(ui, &logo, if small { 44.0 } else { 64.0 });
+            ui.add_space(if small { 18.0 } else { 26.0 });
             heading(ui, title);
             ui.add_space(6.0);
             ui.vertical_centered(|ui| ui.label(RichText::new(detail).color(theme::MUTED).size(14.0)));
             ui.add_space(24.0);
-            if close && theme::action_button(ui, vec2(460.0, 46.0), "Close", Look::Primary, None, true).clicked() {
+            if close && theme::action_button(ui, vec2(ui.available_width(), 44.0), "Close", Look::Primary, None, true).clicked() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         });
@@ -308,6 +316,7 @@ impl App {
                     Ok(Opened::Wrong) => {
                         self.settings.note_wrong();
                         state.message = "Wrong password.".into();
+                        state.shaken = Some(std::time::Instant::now());
                     }
                     Err(e) => state.message = format!("The safe couldn't be opened: {e}"),
                 }
@@ -315,80 +324,100 @@ impl App {
         }
         if let Some(fs) = opened {
             self.settings.note_right();
-            self.screen = Screen::Open(Box::new(Explorer::new(fs, path, ctx)));
+            normal_window(ctx);
+            self.screen = Screen::Open(Box::new(Explorer::new(fs, path, ctx, self.logo.clone())));
             return;
         }
 
         let wait = self.settings.wait_left();
-        let logo = self.logo.clone();
+        let icon = self.icon.clone();
         let busy = state.busy.is_some();
         let wiping = state.wiping.load(Ordering::Relaxed);
         let missing = !path.exists();
         let mut submit = false;
         let mut choose_other = false;
-        centered_column(ui, 420.0, |ui| {
-            ui.add_space(90.0);
-            draw_logo(ui, &logo, 64.0);
-            ui.add_space(30.0);
-            if busy {
-                // The wipe password shows "Working…" with an hourglass.
-                let (icon, label) = if wiping { (Icon::Hourglass, "Working…") } else { (Icon::Lock, "Unlocking…") };
-                let (rect, _) = ui.allocate_exact_size(vec2(420.0, 60.0), egui::Sense::hover());
-                let spin = Rect::from_center_size(rect.center() - vec2(0.0, 10.0), Vec2::splat(30.0));
-                if wiping {
-                    let t = ui.input(|i| i.time) as f32;
-                    let a = (t * 1.6).sin() * 0.4 + 0.6;
-                    icons::paint(ui.painter(), spin, icon, theme::GOLD.gamma_multiply(a));
-                } else {
-                    ui.put(spin, egui::Spinner::new().size(28.0).color(theme::GOLD));
-                }
-                ui.painter().text(rect.center_bottom(), Align2::CENTER_BOTTOM, label, text::regular(15.0), theme::MUTED);
-                ctx.request_repaint();
-                return;
+
+        // The glass panel, the dial and the wordmark.
+        let panel = vault::glass(ui, ctx, !busy);
+        let t = ui.input(|i| i.time) as f32;
+        let cx = panel.center().x;
+        let dial = pos2(cx, panel.top() + 118.0);
+        let speed = if busy { if wiping { 2.0 } else { 7.0 } } else { 1.0 };
+        vault::dial(ui.painter(), dial, t, speed, 0.78);
+        if busy && wiping {
+            let a = (t * 1.6).sin() * 0.4 + 0.6;
+            icons::paint(ui.painter(), Rect::from_center_size(dial, Vec2::splat(44.0)), Icon::Hourglass, theme::GOLD.gamma_multiply(a));
+        } else {
+            let r = Rect::from_center_size(dial, Vec2::splat(76.0));
+            ui.painter().image(icon.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        vault::wordmark(ui.painter(), pos2(cx, panel.top() + 232.0), 26.0);
+        let below = panel.top() + 266.0;
+        let width = panel.width() - 72.0;
+        let column = Rect::from_min_size(pos2(cx - width / 2.0, below), vec2(width, panel.bottom() - below - 18.0));
+        let mut col = ui.new_child(egui::UiBuilder::new().max_rect(column).layout(Layout::top_down(Align::Center)));
+
+        if busy {
+            let label = if wiping { "WORKING…" } else { "UNLOCKING…" };
+            vault::caption(col.painter(), pos2(cx, below + 40.0), label, theme::GOLD_BRIGHT);
+        } else if missing {
+            vault::caption(col.painter(), pos2(cx, below + 6.0), "SAFE NOT FOUND", theme::GOLD_BRIGHT);
+            col.add_space(22.0);
+            col.label(RichText::new("If the safe is on a USB stick or another drive, connect it.").color(theme::MUTED).size(12.5));
+            col.add_space(10.0);
+            if theme::action_button(&mut col, vec2(width, 38.0), "Try again", Look::Primary, None, true).clicked() {
+                state.message.clear();
             }
-            if missing {
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("The safe file isn't there.").color(theme::GOLD_BRIGHT).size(15.0));
-                    ui.label(RichText::new(path.display().to_string()).color(theme::MUTED).size(13.0));
-                    ui.label(RichText::new("If it's on a USB stick or another drive, connect it.").color(theme::MUTED).size(13.0));
-                });
-                ui.add_space(14.0);
-                if theme::action_button(ui, vec2(420.0, 44.0), "Try again", Look::Primary, None, true).clicked() {
-                    state.message.clear();
-                }
-                ui.add_space(8.0);
-                if theme::action_button(ui, vec2(420.0, 44.0), "Find the safe file", Look::Plain, None, true)
-                    .on_hover_text("If the safe file was moved")
-                    .clicked()
-                {
-                    choose_other = true;
-                }
-                return;
+            col.add_space(6.0);
+            if theme::action_button(&mut col, vec2(width, 38.0), "Find the safe file", Look::Plain, None, true)
+                .on_hover_text(path.display().to_string())
+                .clicked()
+            {
+                choose_other = true;
             }
-            let resp = password_field(ui, &mut state.password, "Password", false, 420.0);
+        } else {
+            vault::caption(col.painter(), pos2(cx, below + 6.0), "ENTER PASSWORD", theme::MUTED);
+            col.add_space(22.0);
+            // The password field, with a glowing frame (and a shake after a wrong one).
+            let shake = vault::shake(state.shaken);
+            let (slot, _) = col.allocate_exact_size(vec2(width, 42.0), egui::Sense::hover());
+            let field = slot.translate(vec2(shake, 0.0));
+            let focused = col.memory(|m| m.has_focus(egui::Id::new("unlock-password")));
+            vault::field_frame(col.painter(), field, focused);
+            let mut inner = col.new_child(egui::UiBuilder::new().max_rect(field.shrink2(vec2(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
+            let resp = inner.add(
+                egui::TextEdit::singleline(&mut state.password)
+                    .id(egui::Id::new("unlock-password"))
+                    .password(true)
+                    .frame(false)
+                    .horizontal_align(Align::Center)
+                    .font(text::regular(17.0))
+                    .text_color(theme::GOLD_BRIGHT)
+                    .desired_width(field.width() - 20.0),
+            );
             if state.focus {
                 resp.request_focus();
                 state.focus = false;
             }
-            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            if resp.lost_focus() && col.input(|i| i.key_pressed(egui::Key::Enter)) {
                 submit = true;
             }
-            ui.add_space(12.0);
+            col.add_space(12.0);
             let can = wait.is_zero() && !state.password.is_empty();
-            if theme::action_button(ui, vec2(420.0, 48.0), "Open", Look::Primary, None, can).clicked() {
+            if theme::action_button(&mut col, vec2(width, 40.0), "UNLOCK", Look::Primary, None, can).clicked() {
                 submit = true;
             }
-            ui.add_space(12.0);
-            ui.vertical_centered(|ui| {
-                if !wait.is_zero() {
-                    ui.label(RichText::new(format!("Too many wrong passwords. Try again in {}.", nice_wait(wait.as_secs()))).color(theme::GOLD_BRIGHT));
-                    ctx.request_repaint_after(std::time::Duration::from_millis(500));
-                } else if !state.message.is_empty() {
-                    let color = if state.message.starts_with("Wrong") || state.message.starts_with("The safe couldn't") { theme::GOLD_BRIGHT } else { theme::MUTED };
-                    ui.label(RichText::new(&state.message).color(color));
-                }
-            });
-        });
+            col.add_space(10.0);
+            if !wait.is_zero() {
+                col.label(RichText::new(format!("Too many wrong passwords. Try again in {}.", nice_wait(wait.as_secs()))).color(theme::GOLD_BRIGHT).size(12.5));
+                ctx.request_repaint_after(std::time::Duration::from_millis(500));
+            } else if !state.message.is_empty() {
+                col.label(RichText::new(&state.message).color(theme::GOLD_BRIGHT).size(12.5));
+            }
+            if col.input(|i| i.key_pressed(egui::Key::Escape)) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
         if choose_other {
             self.pick_existing();
             return;
@@ -414,7 +443,26 @@ impl App {
     }
 }
 
+/// The safe window after the password screen: title bar back, resizable,
+/// a normal size, centred on the screen.
+fn normal_window(ctx: &egui::Context) {
+    let size = vec2(960.0, 600.0);
+    ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(true));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(true));
+    ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(vec2(640.0, 480.0)));
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+    if let Some(monitor) = ctx.input(|i| i.viewport().monitor_size) {
+        let at = ((monitor - size) / 2.0).max(Vec2::ZERO);
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos2(at.x, at.y)));
+    }
+}
+
 impl eframe::App for App {
+    /// The window itself is transparent; every screen paints its own background.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Closing the window locks the safe (the explorer finishes saving first).
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -438,13 +486,17 @@ impl eframe::App for App {
             Screen::NotSetUp => 6,
             Screen::Open(_) => 4,
         };
+        let frame = if matches!(which, 3 | 6) && !self.setup { egui::Frame::NONE } else { frame };
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| match which {
             0 => self.welcome(ui),
             1 => self.create_form(ui),
             2 => self.creating(ui),
             3 => self.unlock(ui, ctx),
             5 => self.message(ui, ctx, "Your safe is ready.", "Open UniSafe from the Start Menu and enter a password.", true),
-            6 => self.message(ui, ctx, "UniSafe isn't set up.", "Run the UniSafe installer again to set up your safe.", true),
+            6 => {
+                vault::glass(ui, ctx, true);
+                self.message(ui, ctx, "UniSafe isn't set up.", "Run the UniSafe installer again.", true)
+            }
             _ => {}
         });
     }

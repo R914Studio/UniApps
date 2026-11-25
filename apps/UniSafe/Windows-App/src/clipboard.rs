@@ -9,9 +9,18 @@ use windows_sys::Win32::System::DataExchange::{
 };
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows_sys::Win32::System::Ole::CF_HDROP;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_V};
 use windows_sys::Win32::UI::Shell::{DragQueryFileW, DROPFILES, HDROP};
 
 const DROPEFFECT_MOVE: u32 = 2;
+
+/// Ctrl+V is held down right now. The window library only reports Ctrl+V
+/// when the clipboard holds text, never for copied files, so the keyboard
+/// is asked directly.
+pub fn ctrl_v_down() -> bool {
+    // SAFETY: plain reads of the keyboard state.
+    unsafe { GetAsyncKeyState(VK_CONTROL as i32) < 0 && GetAsyncKeyState(VK_V as i32) < 0 }
+}
 
 fn preferred_effect_format() -> u32 {
     let name: Vec<u16> = "Preferred DropEffect".encode_utf16().chain(std::iter::once(0)).collect();
