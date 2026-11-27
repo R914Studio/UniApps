@@ -2,6 +2,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { isPlayerColumn } from "./columns";
+import { isCountry } from "./phones";
 import {
   CAN,
   DEFAULT_COLORS,
@@ -32,17 +33,19 @@ function checkSport(sport: string) {
 }
 
 export const create = mutation({
-  args: { name: v.string(), sport: v.string(), regPrefix: v.optional(v.string()) },
+  args: { name: v.string(), sport: v.string(), country: v.optional(v.string()), regPrefix: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx);
     const name = cleanName(args.name);
     checkSport(args.sport);
+    if (args.country && !isCountry(args.country)) fail("BAD_COUNTRY", "Pick a country from the list.");
     const regPrefix = (args.regPrefix ?? suggestPrefix(name)).trim().toUpperCase();
     if (!isPrefix(regPrefix)) fail("BAD_PREFIX", "The number prefix must be 2 to 4 letters (A–Z).");
     const now = Date.now();
     const academyId = await ctx.db.insert("academies", {
       name,
       sport: args.sport,
+      country: args.country || undefined,
       colors: DEFAULT_COLORS,
       regPrefix,
       nextRegNumber: 1,
@@ -122,7 +125,9 @@ export const update = mutation({
     regPrefix: optionalText,
   },
   handler: async (ctx, { academyId, ...fields }) => {
-    await requireAccess(ctx, academyId, CAN.editAcademy);
+    const { academy } = await requireAccess(ctx, academyId, CAN.editAcademy);
+    // A country from the list (an older one typed as text may stay as it is).
+    if (fields.country && !isCountry(fields.country.trim()) && fields.country.trim() !== academy.country) fail("BAD_COUNTRY", "Pick a country from the list.");
     const patch: Record<string, unknown> = {};
     if (fields.name !== undefined) patch.name = cleanName(fields.name);
     if (fields.sport !== undefined) {

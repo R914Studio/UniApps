@@ -4,6 +4,7 @@
 export const PLAYER_COLUMNS = [
   "regNumber",
   "otherName",
+  "middleName",
   "age",
   "birthDate",
   "gender",
@@ -16,14 +17,27 @@ export const PLAYER_COLUMNS = [
   "heightCm",
   "weightKg",
   "nationality",
+  "idNumber",
   "phone",
+  "email",
   "guardian",
+  "guardianRelation",
+  "guardianPhone",
+  "guardianWhatsapp",
+  "guardianEmail",
+  "bloodType",
+  "allergies",
+  "conditions",
+  "medication",
+  "emergencyName",
+  "emergencyPhone",
   "joinDate",
+  "notes",
 ] as const;
 
 export type PlayerColumn = (typeof PLAYER_COLUMNS)[number];
 
-export const DEFAULT_PLAYER_COLUMNS: PlayerColumn[] = ["regNumber", "age", "birthDate", "teams", "position", "jersey", "guardian"];
+export const DEFAULT_PLAYER_COLUMNS: PlayerColumn[] = ["age", "birthDate", "teams", "guardian", "guardianPhone"];
 
 export function isPlayerColumn(x: string): x is PlayerColumn {
   return (PLAYER_COLUMNS as readonly string[]).includes(x);

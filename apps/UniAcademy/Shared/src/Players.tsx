@@ -10,22 +10,26 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../../Backend/convex/_generated/api";
 import type { Id } from "../../Backend/convex/_generated/dataModel";
 import { useI18n, type Key } from "./i18n";
-import { Evaluations } from "./Evaluations";
+import { Evaluations, QuickEvaluation } from "./Evaluations";
 import { PhotoPicker, type CroppedPhoto } from "./PhotoPicker";
-import { COLUMNS, chosenColumns, fitColumns, sortPlayers, type SortKey, type SortState } from "./PlayerColumns";
+import { COLUMNS, chosenColumns, fitColumns, hasValue, sortPlayers, type SortKey, type SortState } from "./PlayerColumns";
 import { sportForm } from "./sports";
-import { PlayerTeams } from "./Teams";
-import { Button, Card, Field, useAction } from "./ui";
+import { PlayerTeams, PlayerTeamsDialog } from "./Teams";
+import { showPhone, telTarget } from "../../Backend/convex/phones";
+import { ActionMenu, Button, Card, Field, PhoneInput, useAction, useNoEnterSubmitFromLists, waLink, type MenuItem } from "./ui";
 
 type Academy = NonNullable<
   ReturnType<typeof useQuery<typeof api.academies.get>>
 >;
 type Profile = NonNullable<ReturnType<typeof useQuery<typeof api.players.get>>>;
 const REGISTERS = ["owner", "admin", "registrar"];
+/** Who may add evaluations (Backend CAN.evaluate). */
+const EVALUATORS = ["owner", "admin", "coach"];
+type ListPlayer = NonNullable<ReturnType<typeof useQuery<typeof api.players.list>>>[number];
 
 // ---------------------------------------------------------------- list
 
@@ -91,12 +95,14 @@ export function PlayersList({ academy }: { academy: Academy }) {
     if (head.current) ro.observe(head.current);
     return () => ro.disconnect();
   }, []);
-  const cols = fitColumns(chosenColumns(academy), width);
+  const chosen = chosenColumns(academy);
+  const cols = fitColumns(chosen, width);
   const ctx = useMemo(
     () => ({
       t,
       lang,
       form: sportForm(academy.sport),
+      country: academy.country,
       teams: new Map(
         teams.map((tm) => [
           tm._id as string,
@@ -104,10 +110,21 @@ export function PlayersList({ academy }: { academy: Academy }) {
         ]),
       ),
     }),
-    [t, lang, academy.sport, teams],
+    [t, lang, academy.sport, academy.country, teams],
   );
   const sorted = useMemo(() => sortPlayers(shown, sort, ctx), [shown, sort, ctx]);
   const open = (id: string) => navigate(`/a/${academy._id}/players/${id}`);
+
+  // ⋮ beside each player: quick actions, each in a pop-up or its own page.
+  const [action, setAction] = useState<{ kind: "teams" | "evaluate"; player: ListPlayer } | null>(null);
+  const canEvaluate = EVALUATORS.includes(academy.role);
+  const menuFor = (p: ListPlayer): MenuItem[] =>
+    ([] as (MenuItem | false)[]).concat(
+      canRegister && !archived && { label: t("addToTeam"), icon: "⊕", onSelect: () => setAction({ kind: "teams", player: p }) },
+      canRegister && { label: t("edit"), icon: "✎", onSelect: () => navigate(`/a/${academy._id}/players/${p._id}/edit`, { state: { from: "list" } }) },
+      canEvaluate && !archived && { label: t("evaluate"), icon: "★", onSelect: () => setAction({ kind: "evaluate", player: p }) },
+    ).filter((x): x is MenuItem => !!x);
+  const hasMenu = canRegister || canEvaluate;
 
   return (
     <div
@@ -212,20 +229,37 @@ export function PlayersList({ academy }: { academy: Academy }) {
         view === "cards" ? (
           <div className="player-grid">
             {sorted.map((p) => (
-              <Link key={p._id} to={`/a/${academy._id}/players/${p._id}`} className="player-card">
+              // Not a <Link>: the fields may hold links (phone, email).
+              <div
+                key={p._id}
+                className="player-card"
+                role="link"
+                tabIndex={0}
+                onClick={() => open(p._id)}
+                onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open(p._id)}
+              >
                 <Avatar url={p.thumbUrl} name={p.firstName} size={56} />
                 <div className="list-main">
                   <div className="player-name">
-                    {p.firstName} {p.lastName}
+                    <bdi>
+                      {p.firstName} {p.lastName}
+                    </bdi>
                   </div>
-                  {p.otherName && <div className="muted small ellipsis">{p.otherName}</div>}
-                  <div className="muted small">
-                    <bdi dir="ltr">{p.regNumber}</bdi> · {t("ageYears", { n: String(p.age) })}
-                    {p.position && ` · ${p.position}`}
+                  {/* The same fields as the table's columns, in the same order. */}
+                  <div className="card-fields">
+                    {chosen
+                      .filter((c) => c !== "jersey" && hasValue(p, c, ctx))
+                      .map((c) => (
+                        <div key={c} className="card-field">
+                          <span className="muted">{COLUMNS[c].label(ctx)}</span>
+                          <span className="card-value">{COLUMNS[c].cell(p, ctx)}</span>
+                        </div>
+                      ))}
                   </div>
                 </div>
-                {p.jersey !== undefined && <div className="jersey">{p.jersey}</div>}
-              </Link>
+                {chosen.includes("jersey") && p.jersey !== undefined && <div className="jersey">{p.jersey}</div>}
+                {hasMenu && <ActionMenu items={menuFor(p)} label={t("actions")} />}
+              </div>
             ))}
           </div>
         ) : (
@@ -245,6 +279,7 @@ export function PlayersList({ academy }: { academy: Academy }) {
                     </th>
                   );
                 })}
+                {hasMenu && <th className="col-menu" aria-label={t("actions")} />}
               </tr>
             </thead>
             <tbody>
@@ -263,12 +298,19 @@ export function PlayersList({ academy }: { academy: Academy }) {
                       {COLUMNS[c].cell(p, ctx)}
                     </td>
                   ))}
+                  {hasMenu && (
+                    <td className="col-menu">
+                      <ActionMenu items={menuFor(p)} label={t("actions")} />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         )
       )}
+      {action?.kind === "teams" && <PlayerTeamsDialog academy={academy} player={action.player} onClose={() => setAction(null)} />}
+      {action?.kind === "evaluate" && <QuickEvaluation academy={academy} player={action.player} onClose={() => setAction(null)} />}
     </div>
   );
 }
@@ -338,6 +380,7 @@ type Guardian = {
   name: string;
   relation: string;
   phone: string;
+  whatsapp: string;
   email: string;
 };
 type FormState = {
@@ -383,7 +426,7 @@ const blank = (): FormState => ({
   idNumber: "",
   phone: "",
   email: "",
-  guardians: [{ name: "", relation: "", phone: "", email: "" }],
+  guardians: [{ name: "", relation: "", phone: "", whatsapp: "", email: "" }],
   bloodType: "",
   allergies: "",
   conditions: "",
@@ -402,7 +445,9 @@ const blank = (): FormState => ({
   extra: "",
 });
 
-function fromProfile(p: Profile): FormState {
+/** The form, filled in; phone numbers as written at home in the academy's country. */
+function fromProfile(p: Profile, country: string | undefined): FormState {
+  const ph = (x: string | undefined) => (x ? showPhone(x, country) : "");
   const s = p.registration.sport;
   const m = p.person.medical ?? {};
   const str = (n: number | undefined) => (n === undefined ? "" : String(n));
@@ -415,12 +460,14 @@ function fromProfile(p: Profile): FormState {
     gender: p.person.gender,
     nationality: p.person.nationality ?? "",
     idNumber: p.person.idNumber ?? "",
-    phone: p.person.phone ?? "",
+    phone: ph(p.person.phone),
     email: p.person.email ?? "",
     guardians: p.person.guardians.map((g) => ({
       name: g.name,
       relation: g.relation ?? "",
-      phone: g.phone ?? "",
+      phone: ph(g.phone),
+      // Not saved yet: the phone number, as it will be saved.
+      whatsapp: ph(g.whatsapp || g.phone),
       email: g.email ?? "",
     })),
     bloodType: m.bloodType ?? "",
@@ -428,7 +475,7 @@ function fromProfile(p: Profile): FormState {
     conditions: m.conditions ?? "",
     medication: m.medication ?? "",
     emergencyName: m.emergencyName ?? "",
-    emergencyPhone: m.emergencyPhone ?? "",
+    emergencyPhone: ph(m.emergencyPhone),
     regNumber: p.registration.regNumber,
     joinDate: p.registration.joinDate,
     notes: p.registration.notes ?? "",
@@ -462,9 +509,10 @@ function toArgs(f: FormState) {
           name: g.name.trim(),
           relation: o(g.relation),
           phone: o(g.phone),
+          whatsapp: o(g.whatsapp),
           email: o(g.email),
         }))
-        .filter((g) => g.name || g.phone || g.email),
+        .filter((g) => g.name || g.phone || g.whatsapp || g.email),
       medical: {
         bloodType: o(f.bloodType),
         allergies: o(f.allergies),
@@ -519,6 +567,8 @@ export function PlayerForm({
 }) {
   const { t, lang } = useI18n();
   const navigate = useNavigate();
+  // Opened from the list's ⋮ menu: saving or going back returns to the list.
+  const fromList = (useLocation().state as { from?: string } | null)?.from === "list";
   const profile = useQuery(
     api.players.get,
     registrationId ? { registrationId } : "skip",
@@ -540,7 +590,7 @@ export function PlayerForm({
 
   useEffect(() => {
     if (profile && !loaded) {
-      setF(fromProfile(profile));
+      setF(fromProfile(profile, academy.country));
       setLoaded(true);
     }
   }, [profile, loaded]);
@@ -576,12 +626,20 @@ export function PlayerForm({
     setF((old) => ({
       ...old,
       guardians: old.guardians.map((g, j) =>
-        j === i ? { ...g, [k]: value } : g,
+        j !== i
+          ? g
+          : // WhatsApp follows the phone while it's empty or the same number.
+            k === "phone" && (!g.whatsapp || g.whatsapp === g.phone)
+            ? { ...g, phone: value, whatsapp: value }
+            : { ...g, [k]: value },
       ),
     }));
 
+  const lists = useNoEnterSubmitFromLists();
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (lists.skip()) return;
     run(async () => {
       const args = toArgs(f);
       let id = registrationId;
@@ -593,7 +651,12 @@ export function PlayerForm({
           usePersonId: usePerson?.id,
         });
       if (photo) await savePhoto(id, photo);
-      navigate(`/a/${academy._id}/players/${id}`);
+      // Editing: back to that player (or the list, if it came from there). Registering: back to the list.
+      navigate(
+        registrationId && !fromList
+          ? `/a/${academy._id}/players/${id}`
+          : `/a/${academy._id}/players`,
+      );
     });
   };
 
@@ -602,18 +665,18 @@ export function PlayerForm({
   const currentPhoto = photo?.previewUrl ?? profile?.photoUrl ?? null;
 
   return (
-    <form onSubmit={submit} className="stack">
+    <form onSubmit={submit} onKeyDown={lists.onKeyDown} className="stack">
       <div className="row wrap">
         <Link
           to={
-            registrationId
+            registrationId && !fromList
               ? `/a/${academy._id}/players/${registrationId}`
               : `/a/${academy._id}/players`
           }
           className="link"
         >
           {lang === "ar" ? "›" : "‹"}{" "}
-          {registrationId ? t("backToPlayer") : t("players")}
+          {registrationId && !fromList ? t("backToPlayer") : t("players")}
         </Link>
       </div>
       <h1>{registrationId ? t("editPlayer") : t("registerPlayer")}</h1>
@@ -775,12 +838,7 @@ export function PlayerForm({
       <Card title={t("contactGuardians")}>
         <div className="grid2">
           <Field label={t("playerPhone")}>
-            <input
-              type="tel"
-              value={f.phone}
-              onChange={set("phone")}
-              dir="ltr"
-            />
+            <PhoneInput value={f.phone} onChange={(v) => setF((o) => ({ ...o, phone: v }))} country={academy.country} />
           </Field>
           <Field label={t("playerEmail")}>
             <input
@@ -825,12 +883,10 @@ export function PlayerForm({
                 />
               </Field>
               <Field label={t("phone")}>
-                <input
-                  type="tel"
-                  value={g.phone}
-                  onChange={(e) => setGuardian(i, "phone", e.target.value)}
-                  dir="ltr"
-                />
+                <PhoneInput value={g.phone} onChange={(v) => setGuardian(i, "phone", v)} country={academy.country} />
+              </Field>
+              <Field label={t("whatsapp")} hint={t("whatsappHint")}>
+                <PhoneInput value={g.whatsapp} onChange={(v) => setGuardian(i, "whatsapp", v)} country={academy.country} />
               </Field>
               <Field label={t("email")}>
                 <input
@@ -850,9 +906,12 @@ export function PlayerForm({
               "mother",
               "brother",
               "sister",
-              "uncle",
-              "aunt",
-              "grandparent",
+              "uncle_father",
+              "uncle_mother",
+              "aunt_father",
+              "aunt_mother",
+              "grandfather",
+              "grandmother",
               "guardian",
             ] as const
           ).map((r) => (
@@ -867,7 +926,7 @@ export function PlayerForm({
                 ...o,
                 guardians: [
                   ...o.guardians,
-                  { name: "", relation: "", phone: "", email: "" },
+                  { name: "", relation: "", phone: "", whatsapp: "", email: "" },
                 ],
               }))
             }
@@ -1022,12 +1081,7 @@ export function PlayerForm({
             />
           </Field>
           <Field label={t("emergencyPhone")}>
-            <input
-              type="tel"
-              value={f.emergencyPhone}
-              onChange={set("emergencyPhone")}
-              dir="ltr"
-            />
+            <PhoneInput value={f.emergencyPhone} onChange={(v) => setF((o) => ({ ...o, emergencyPhone: v }))} country={academy.country} />
           </Field>
         </div>
       </Card>
@@ -1108,6 +1162,7 @@ export function PlayerProfile({
   const savePhoto = useSavePhoto(academy._id);
   const setPhotoMutation = useMutation(api.players.setPhoto);
   const [picking, setPicking] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const { busy, error, run } = useAction();
   if (p === undefined) return <div className="muted">…</div>;
   const r = p.registration;
@@ -1128,9 +1183,10 @@ export function PlayerProfile({
           <button
             type="button"
             className="profile-photo"
-            onClick={() => p.canEdit && setPicking(true)}
-            disabled={!p.canEdit}
-            aria-label={t("photo")}
+            // With a photo: show it large. Without one: add one (if allowed).
+            onClick={() => (p.photoUrl ? setViewing(true) : p.canEdit && setPicking(true))}
+            disabled={!p.photoUrl && !p.canEdit}
+            aria-label={p.photoUrl ? t("viewPhoto") : t("addPhoto")}
           >
             {p.photoUrl ? (
               <img src={p.photoUrl} alt="" />
@@ -1233,7 +1289,7 @@ export function PlayerProfile({
         </Card>
         <Card title={t("contactGuardians")}>
           <dl className="details">
-            <Row k={t("playerPhone")} v={dash(p.person.phone)} ltr />
+            <Row k={t("playerPhone")} v={dash(p.person.phone && showPhone(p.person.phone, academy.country))} ltr />
             <Row k={t("playerEmail")} v={dash(p.person.email)} ltr />
           </dl>
           {p.person.guardians.map((g, i) => (
@@ -1242,8 +1298,21 @@ export function PlayerProfile({
               {g.relation && <span className="muted">({g.relation})</span>}
               {g.phone && (
                 <div>
-                  <a href={`tel:${g.phone}`} dir="ltr">
-                    {g.phone}
+                  <a href={`tel:${telTarget(g.phone, academy.country)}`} dir="ltr">
+                    {showPhone(g.phone, academy.country)}
+                  </a>
+                </div>
+              )}
+              {(g.whatsapp || g.phone) && (
+                <div>
+                  <a href={waLink(g.whatsapp || g.phone || "", academy.country)} target="_blank" rel="noreferrer">
+                    {t("whatsapp")}
+                    {g.whatsapp && g.whatsapp !== g.phone && (
+                      <>
+                        {": "}
+                        <bdi dir="ltr">{showPhone(g.whatsapp, academy.country)}</bdi>
+                      </>
+                    )}
                   </a>
                 </div>
               )}
@@ -1292,7 +1361,7 @@ export function PlayerProfile({
               />
               <Row
                 k={t("emergencyPhone")}
-                v={dash(p.person.medical.emergencyPhone)}
+                v={dash(p.person.medical.emergencyPhone && showPhone(p.person.medical.emergencyPhone, academy.country))}
                 ltr
               />
             </dl>
@@ -1311,6 +1380,21 @@ export function PlayerProfile({
         {t("lastChanged", { date: date(p.lastChange.at) })}{" "}
         {p.lastChange.by ? t("byName", { name: p.lastChange.by }) : ""}
       </p>
+      {viewing && p.photoUrl && (
+        <PhotoViewer
+          url={p.photoUrl}
+          name={`${p.person.firstName} ${p.person.lastName}`}
+          onClose={() => setViewing(false)}
+          onChange={
+            p.canEdit
+              ? () => {
+                  setViewing(false);
+                  setPicking(true);
+                }
+              : undefined
+          }
+        />
+      )}
       {picking && (
         <PhotoPicker
           onClose={() => setPicking(false)}
@@ -1320,6 +1404,38 @@ export function PlayerProfile({
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** A player's photo, large, over the page. Esc, ✕ or a click outside closes it. */
+function PhotoViewer({ url, name, onClose, onChange }: { url: string; name: string; onClose: () => void; onChange?: () => void }) {
+  const { t } = useI18n();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    document.body.classList.add("no-scroll");
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.classList.remove("no-scroll");
+    };
+  }, [onClose]);
+  return (
+    <div className="photo-viewer" role="dialog" aria-label={name} onMouseDown={onClose}>
+      <button type="button" className="photo-viewer-close" aria-label={t("close")} onClick={onClose}>
+        ✕
+      </button>
+      <figure onMouseDown={(e) => e.stopPropagation()}>
+        <img src={url} alt={name} />
+        <figcaption>
+          <span dir="auto">{name}</span>
+          {onChange && (
+            <Button kind="plain" onClick={onChange}>
+              {t("changePhoto")}
+            </Button>
+          )}
+        </figcaption>
+      </figure>
     </div>
   );
 }

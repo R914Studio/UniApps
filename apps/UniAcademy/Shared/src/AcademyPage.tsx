@@ -14,7 +14,7 @@ import { VenuesSection } from "./Places";
 import { PlayerColumnsSection } from "./PlayerColumns";
 import { PlayerForm, PlayerProfile, PlayersList } from "./Players";
 import { TeamPage, TeamsList } from "./Teams";
-import { Button, Card, Field, textOn, useAction } from "./ui";
+import { Button, Card, CountrySelect, Field, countryName, textOn, useAction } from "./ui";
 
 type Academy = NonNullable<ReturnType<typeof useQuery<typeof api.academies.get>>>;
 
@@ -42,7 +42,7 @@ export function AcademyPage() {
   return (
     <div className="academy">
       <main className="page">
-        {tab === "overview" && <Overview academy={academy} />}
+        {tab === "overview" && <Overview academy={academy} canEdit={canEdit} />}
         {tab === "players" &&
           (second === "new" ? (
             <PlayerForm academy={academy} />
@@ -67,8 +67,57 @@ export function AcademyPage() {
   );
 }
 
-function Overview({ academy }: { academy: Academy }) {
+/** The academy's logo, with Upload / Change and Remove for those who edit the academy. */
+function LogoEditor({ academy, canEdit }: { academy: Academy; canEdit: boolean }) {
   const { t } = useI18n();
+  const uploadUrl = useMutation(api.academies.logoUploadUrl);
+  const setLogo = useMutation(api.academies.setLogo);
+  const { busy, error, run } = useAction();
+  if (!canEdit && !academy.logoUrl) return null;
+
+  const onLogo = (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = ""; // so picking the same file again still counts
+    if (!file) return;
+    run(async () => {
+      const url = await uploadUrl({ academyId: academy._id });
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": file.type }, body: file });
+      if (!res.ok) throw new Error(t("logoFailed"));
+      const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
+      await setLogo({ academyId: academy._id, storageId });
+    });
+  };
+
+  return (
+    <div className="logo-editor">
+      {academy.logoUrl ? (
+        <img src={academy.logoUrl} alt={t("logo")} className="academy-logo big" />
+      ) : (
+        <div className="academy-logo big placeholder">{academy.name.slice(0, 1)}</div>
+      )}
+      {canEdit && (
+        <div className="logo-editor-side">
+          <div className="row">
+            <label className={`btn btn-plain ${busy ? "disabled" : ""}`}>
+              {busy ? t("working") : academy.logoUrl ? t("changeLogo") : t("uploadLogo")}
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden disabled={busy} onChange={(e) => onLogo(e.currentTarget)} />
+            </label>
+            {academy.logoUrl && (
+              <Button kind="ghost" disabled={busy} onClick={() => run(() => setLogo({ academyId: academy._id, storageId: null }))}>
+                {t("removeLogo")}
+              </Button>
+            )}
+          </div>
+          <p className="field-hint">{t("logoHint")}</p>
+          {error && <div className="error">{error}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Overview({ academy, canEdit }: { academy: Academy; canEdit: boolean }) {
+  const { t, lang } = useI18n();
   // Phone numbers, emails and links always read left to right; typed text
   // (description, address) follows its own language.
   const rows: [Key, string | undefined, "ltr" | "auto"][] = [
@@ -77,10 +126,12 @@ function Overview({ academy }: { academy: Academy }) {
     ["phone", academy.phone, "ltr"],
     ["email", academy.email, "ltr"],
     ["website", academy.website, "ltr"],
-    ["address", [academy.address, academy.city, academy.country].filter(Boolean).join(", ") || undefined, "auto"],
+    ["address", [academy.address, academy.city].filter(Boolean).join(", ") || undefined, "auto"],
+    ["country", countryName(academy.country, lang), "auto"],
   ];
   return (
     <Card title={t("details")}>
+      <LogoEditor academy={academy} canEdit={canEdit} />
       <dl className="details">
         {rows.map(([k, v, dir]) => (
           <div key={k}>
@@ -222,12 +273,10 @@ function Staff({ academy }: { academy: Academy }) {
 }
 
 function Settings({ academy, canEdit }: { academy: Academy; canEdit: boolean }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const navigate = useNavigate();
   const sports = useQuery(api.academies.sports) ?? [];
   const update = useMutation(api.academies.update);
-  const uploadUrl = useMutation(api.academies.logoUploadUrl);
-  const setLogo = useMutation(api.academies.setLogo);
   const removeAcademy = useMutation(api.academies.remove);
   const leave = useMutation(api.staff.leave);
   const blank = () => ({
@@ -280,20 +329,11 @@ function Settings({ academy, canEdit }: { academy: Academy; canEdit: boolean }) 
     });
   };
 
-  const onLogo = (file: File | undefined) => {
-    if (!file) return;
-    run(async () => {
-      const url = await uploadUrl({ academyId: academy._id });
-      const res = await fetch(url, { method: "POST", headers: { "Content-Type": file.type }, body: file });
-      const { storageId } = await res.json();
-      await setLogo({ academyId: academy._id, storageId });
-    });
-  };
-
   return (
     <div className="stack">
       <form onSubmit={save} className="stack">
         <Card title={t("details")}>
+          <LogoEditor academy={academy} canEdit />
           <div className="grid2">
             <Field label={t("academyName")}>
               <input value={form.name} onChange={set("name")} required minLength={2} maxLength={80} />
@@ -331,8 +371,8 @@ function Settings({ academy, canEdit }: { academy: Academy; canEdit: boolean }) 
             <Field label={t("city")}>
               <input value={form.city} onChange={set("city")} />
             </Field>
-            <Field label={t("country")}>
-              <input value={form.country} onChange={set("country")} />
+            <Field label={t("country")} hint={t("countryHint")}>
+              <CountrySelect value={form.country} onChange={(country) => setForm({ ...form, country })} />
             </Field>
             <Field label={t("regPrefix")} hint={t("regPrefixHint", { example: `${form.regPrefix}-0001` })}>
               <input dir="ltr" value={form.regPrefix} onChange={(e) => setForm({ ...form, regPrefix: e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4) })} pattern="[A-Z]{2,4}" />
@@ -416,20 +456,6 @@ function Settings({ academy, canEdit }: { academy: Academy; canEdit: boolean }) 
       <PlayerColumnsSection academy={academy} />
       <VenuesSection academy={academy} />
       <EvalTemplates academy={academy} />
-      <Card title={t("logo")}>
-        <div className="row">
-          {academy.logoUrl && <img src={academy.logoUrl} alt="" className="academy-logo big" />}
-          <label className="btn btn-plain">
-            {t("uploadLogo")}
-            <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={(e) => onLogo(e.target.files?.[0])} />
-          </label>
-          {academy.logoUrl && (
-            <Button kind="ghost" onClick={() => run(() => setLogo({ academyId: academy._id, storageId: null }))}>
-              {t("removeLogo")}
-            </Button>
-          )}
-        </div>
-      </Card>
       {academy.role === "owner" ? (
         <Card title={t("dangerZone")} className="danger-card">
           <p className="muted">{t("deleteHint")}</p>

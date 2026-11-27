@@ -6,7 +6,7 @@ import { api } from "../../Backend/convex/_generated/api";
 import type { Id } from "../../Backend/convex/_generated/dataModel";
 import { useI18n, type Key } from "./i18n";
 import { fontStack } from "./fonts";
-import { Button, Card, Field, Modal, textOn, useAction } from "./ui";
+import { Button, Card, CountrySelect, Field, Modal, browserCountry, textOn, useAction } from "./ui";
 
 export function Home() {
   const { t } = useI18n();
@@ -83,6 +83,7 @@ function CreateAcademy({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [sport, setSport] = useState("football");
+  const [country, setCountry] = useState(browserCountry);
   const [prefix, setPrefix] = useState("");
   const [prefixTouched, setPrefixTouched] = useState(false);
   const suggested = useQuery(api.academies.prefixFor, { name: name || "Academy" });
@@ -92,7 +93,7 @@ function CreateAcademy({ onClose }: { onClose: () => void }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     run(async () => {
-      const id: Id<"academies"> = await create({ name, sport, regPrefix: shownPrefix || undefined });
+      const id: Id<"academies"> = await create({ name, sport, country, regPrefix: shownPrefix || undefined });
       onClose();
       navigate(`/a/${id}`);
     });
@@ -112,6 +113,9 @@ function CreateAcademy({ onClose }: { onClose: () => void }) {
               </option>
             ))}
           </select>
+        </Field>
+        <Field label={t("country")} hint={t("countryHint")}>
+          <CountrySelect value={country} onChange={setCountry} required />
         </Field>
         <Field label={t("regPrefix")} hint={t("regPrefixHint", { example: `${shownPrefix || "FA"}-0001` })}>
           <input

@@ -43,6 +43,8 @@ export const vGuardian = v.object({
   name: v.string(),
   relation: v.optional(v.string()),
   phone: v.optional(v.string()),
+  /** Only when it differs from the phone. */
+  whatsapp: v.optional(v.string()),
   email: v.optional(v.string()),
 });
 

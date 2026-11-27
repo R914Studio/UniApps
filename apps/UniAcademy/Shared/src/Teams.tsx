@@ -8,7 +8,7 @@ import { api } from "../../Backend/convex/_generated/api";
 import type { Doc, Id } from "../../Backend/convex/_generated/dataModel";
 import { useI18n } from "./i18n";
 import { Avatar } from "./Players";
-import { Button, Card, Field, Modal, textOn, useAction } from "./ui";
+import { Button, Card, ConfirmDialog, Field, Modal, textOn, useAction } from "./ui";
 
 type Academy = NonNullable<ReturnType<typeof useQuery<typeof api.academies.get>>>;
 const MANAGERS = ["owner", "admin", "registrar"];
@@ -73,6 +73,8 @@ export function TeamPage({ academy, teamId }: { academy: Academy; teamId: Id<"te
   const removeTeam = useMutation(api.teams.remove);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
+  // The player whose ✕ was clicked, waiting for "are you sure?".
+  const [removing, setRemoving] = useState<{ _id: Id<"registrations">; firstName: string; lastName: string } | null>(null);
   const { busy, error, run } = useAction();
   if (data === undefined) return <div className="muted">…</div>;
   const { team, players, coaches } = data;
@@ -149,7 +151,7 @@ export function TeamPage({ academy, teamId }: { academy: Academy; teamId: Id<"te
                   className="eval-remove"
                   title={t("removeFromTeam")}
                   aria-label={t("removeFromTeam")}
-                  onClick={() => run(() => removePlayer({ teamId, registrationId: p._id }))}
+                  onClick={() => setRemoving(p)}
                 >
                   ✕
                 </button>
@@ -159,6 +161,27 @@ export function TeamPage({ academy, teamId }: { academy: Academy; teamId: Id<"te
         </div>
       )}
       {editing && <TeamForm academy={academy} team={team} onClose={() => setEditing(false)} />}
+      {removing && (
+        <ConfirmDialog
+          title={t("removeFromTeamTitle")}
+          message={
+            <>
+              {t("removeFromTeamConfirm", { name: `${removing.firstName} ${removing.lastName}`, team: team.name })}
+              <span className="muted small">{t("removeFromTeamNote")}</span>
+            </>
+          }
+          action={t("removeFromTeam")}
+          danger
+          busy={busy}
+          onConfirm={() =>
+            run(async () => {
+              await removePlayer({ teamId, registrationId: removing._id });
+              setRemoving(null);
+            })
+          }
+          onClose={() => setRemoving(null)}
+        />
+      )}
       {adding && <AddPlayers academy={academy} team={team} inTeam={players.map((p) => p._id)} onClose={() => setAdding(false)} />}
     </div>
   );
@@ -308,6 +331,71 @@ function AddPlayers({ academy, team, inTeam, onClose }: { academy: Academy; team
           {t("addN", { n: String(picked.length) })}
         </Button>
       </div>
+    </Modal>
+  );
+}
+
+/** From the players list (⋮ → Add to team): a pop-up to tick the player's teams. */
+export function PlayerTeamsDialog({
+  academy,
+  player,
+  onClose,
+}: {
+  academy: Academy;
+  player: { _id: Id<"registrations">; firstName: string; lastName: string; teamIds: Id<"teams">[] };
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const all = useQuery(api.teams.list, { academyId: academy._id });
+  const setTeams = useMutation(api.teams.setPlayerTeams);
+  const [picked, setPicked] = useState<Id<"teams">[]>(player.teamIds);
+  const { busy, error, run } = useAction();
+  const changed = picked.length !== player.teamIds.length || picked.some((id) => !player.teamIds.includes(id));
+  return (
+    <Modal title={t("teamsOf", { name: `${player.firstName} ${player.lastName}` })} onClose={onClose}>
+      {all === undefined ? (
+        <p className="muted">…</p>
+      ) : all.length === 0 ? (
+        <div className="stack">
+          <p className="muted">{t("noTeams")}</p>
+          <div className="row end">
+            <Link to={`/a/${academy._id}/teams`} className="btn btn-primary">
+              {t("goToTeams")}
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div className="check-list">
+          {all.map((tm) => (
+            <label key={tm._id} className="check-row">
+              <input type="checkbox" checked={picked.includes(tm._id)} onChange={() => setPicked((c) => (c.includes(tm._id) ? c.filter((x) => x !== tm._id) : [...c, tm._id]))} />
+              <span className="dot" style={{ background: tm.color }} />
+              <span className="grow">{tm.name}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {error && <div className="error">{error}</div>}
+      {all && all.length > 0 && (
+        <div className="row end">
+          <Button type="button" onClick={onClose}>
+            {t("cancel")}
+          </Button>
+          <Button
+            type="button"
+            kind="primary"
+            disabled={busy || !changed}
+            onClick={() =>
+              run(async () => {
+                await setTeams({ registrationId: player._id, teamIds: picked });
+                onClose();
+              })
+            }
+          >
+            {busy ? t("working") : t("save")}
+          </Button>
+        </div>
+      )}
     </Modal>
   );
 }

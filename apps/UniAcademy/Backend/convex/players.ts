@@ -8,6 +8,7 @@ import { v, type Infer } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { keysFor, type Keys } from "./match";
+import { phoneSearchText, toE164 } from "./phones";
 import { coachPlayers } from "./teams";
 import { CAN, fail, isEmail, normalizeEmail, requireAccess, vGuardian, vMedical, vSportDetails, type Access, type Role } from "./model";
 
@@ -58,7 +59,15 @@ function today(): string {
   return new Date(Date.now() + 14 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-function cleanPerson(p: PersonInput) {
+/** A phone number, checked against the academy's country and kept in full (+966…). */
+function cleanPhone(raw: string | undefined, country: string | undefined) {
+  const { e164, problem } = toE164(raw ?? "", country);
+  if (problem === "needsCountry") fail("PHONE_NEEDS_COUNTRY", "Pick the academy's country in Settings, or write the number in full, starting with +.");
+  if (problem) fail("BAD_PHONE", "That phone number doesn't look right.");
+  return e164 ?? undefined;
+}
+
+function cleanPerson(p: PersonInput, country: string | undefined) {
   const firstName = text(p.firstName);
   const lastName = text(p.lastName);
   if (!firstName || !lastName) fail("NAME_REQUIRED", "First and last name are required.");
@@ -70,9 +79,12 @@ function cleanPerson(p: PersonInput) {
     .map((g) => {
       const ge = g.email ? normalizeEmail(g.email) : "";
       if (ge && !isEmail(ge)) fail("BAD_EMAIL", "A guardian's email address doesn't look right.");
-      return { name: text(g.name) ?? "", relation: text(g.relation, 40), phone: text(g.phone, 40), email: ge || undefined };
+      const phone = cleanPhone(g.phone, country);
+      // Left empty, the WhatsApp number is the phone number.
+      const whatsapp = cleanPhone(g.whatsapp, country) ?? phone;
+      return { name: text(g.name) ?? "", relation: text(g.relation, 40), phone, whatsapp, email: ge || undefined };
     })
-    .filter((g) => g.name || g.phone || g.email);
+    .filter((g) => g.name || g.phone || g.whatsapp || g.email);
   if (guardians.some((g) => !g.name)) fail("GUARDIAN_NAME", "Each guardian needs a name.");
   const m = p.medical;
   return {
@@ -83,7 +95,7 @@ function cleanPerson(p: PersonInput) {
     birthDate: p.birthDate,
     gender: p.gender,
     nationality: text(p.nationality, 60),
-    phone: text(p.phone, 40),
+    phone: cleanPhone(p.phone, country),
     email: email || undefined,
     guardians,
     medical: {
@@ -92,7 +104,7 @@ function cleanPerson(p: PersonInput) {
       conditions: text(m.conditions, 500),
       medication: text(m.medication, 500),
       emergencyName: text(m.emergencyName),
-      emergencyPhone: text(m.emergencyPhone, 40),
+      emergencyPhone: cleanPhone(m.emergencyPhone, country),
     },
     idNumber: text(p.idNumber, 40),
   };
@@ -240,7 +252,7 @@ export const register = mutation({
   args: { academyId: v.id("academies"), person: vPersonInput, registration: vRegInput, usePersonId: v.optional(v.id("people")) },
   handler: async (ctx, { academyId, person, registration, usePersonId }) => {
     const { user, academy } = await requireAccess(ctx, academyId, CAN.registerPlayers);
-    const p = cleanPerson(person);
+    const p = cleanPerson(person, academy.country);
     const r = cleanReg(registration);
     const now = Date.now();
     let personId: Id<"people">;
@@ -279,7 +291,8 @@ export const update = mutation({
   args: { registrationId: v.id("registrations"), person: vPersonInput, registration: vRegInput },
   handler: async (ctx, { registrationId, person, registration }) => {
     const { reg, person: before, access } = await getRegistration(ctx, registrationId, CAN.registerPlayers);
-    const cleaned = cleanPerson(person);
+    const academy = (await ctx.db.get(reg.academyId))!;
+    const cleaned = cleanPerson(person, academy.country);
     // Staff who may not see medical details can't overwrite them either.
     const p = { ...cleaned, medical: canSeeMedical(access.membership.role) ? cleaned.medical : before.medical };
     const r = cleanReg(registration);
@@ -358,6 +371,8 @@ export const list = query({
     const access = await requireAccess(ctx, academyId);
     const regs = await ctx.db.query("registrations").withIndex("by_academy", (q) => q.eq("academyId", academyId)).collect();
     const mine = access.membership.role === "coach" ? await coachPlayers(ctx, academyId, access.user._id) : null;
+    // Medical columns stay empty for roles that may not see them.
+    const medicalOk = canSeeMedical(access.membership.role);
     const out = [];
     for (const r of regs) {
       if ((r.archivedAt !== undefined) !== archived || (mine && !mine.has(r._id))) continue;
@@ -370,6 +385,9 @@ export const list = query({
         firstName: p.firstName,
         lastName: p.lastName,
         otherName: p.otherName ?? "",
+        middleName: p.middleName ?? "",
+        idNumber: p.idNumber ?? "",
+        email: p.email ?? "",
         age: age(p.birthDate),
         gender: p.gender,
         position: r.sport.position ?? "",
@@ -383,9 +401,22 @@ export const list = query({
         nationality: p.nationality ?? "",
         phone: p.phone ?? "",
         guardian: p.guardians[0] ? { name: p.guardians[0].name, phone: p.guardians[0].phone ?? "" } : null,
+        guardianRelation: p.guardians[0]?.relation ?? "",
+        // The first guardian's phone and email that are filled in.
+        guardianPhone: p.guardians.find((g) => g.phone)?.phone ?? "",
+        guardianEmail: p.guardians.find((g) => g.email)?.email ?? "",
+        // The first guardian's WhatsApp: its own number, or else the phone.
+        guardianWhatsapp: p.guardians.map((g) => g.whatsapp || g.phone).find(Boolean) ?? "",
         joinDate: r.joinDate,
+        notes: r.notes ?? "",
+        bloodType: (medicalOk && p.medical.bloodType) || "",
+        allergies: (medicalOk && p.medical.allergies) || "",
+        conditions: (medicalOk && p.medical.conditions) || "",
+        medication: (medicalOk && p.medical.medication) || "",
+        emergencyName: (medicalOk && p.medical.emergencyName) || "",
+        emergencyPhone: (medicalOk && p.medical.emergencyPhone) || "",
         // For search: phones of the player and guardians.
-        phones: [p.phone, ...p.guardians.map((g) => g.phone)].filter(Boolean).join(" "),
+        phones: [p.phone, ...p.guardians.flatMap((g) => [g.phone, g.whatsapp])].map(phoneSearchText).filter(Boolean).join(" "),
         thumbUrl: p.thumb ? await ctx.storage.getUrl(p.thumb) : null,
         teamIds,
         createdAt: r.createdAt,

@@ -73,7 +73,7 @@ describe("players", () => {
 
     // Academy 2 registers the same boy: typed a little differently, it's found.
     const owner2 = await account("p-owner2");
-    const a2 = await owner2.client.mutation(api.academies.create, { name: "Sharks Swimming", sport: "swimming" });
+    const a2 = await owner2.client.mutation(api.academies.create, { name: "Sharks Swimming", sport: "swimming", country: "SA" });
     const typed = { ...omar, firstName: "omar", lastName: `al harbi ${run.toUpperCase()}`, guardians: [{ name: "Khalid", phone: "0551234567" }], medical: {} };
     const found = await owner2.client.query(api.players.findMatches, {
       academyId: a2,
@@ -107,7 +107,8 @@ describe("players", () => {
     // A change to shared details in academy 2 shows in academy 1, without saying who.
     await owner2.client.mutation(api.players.update, { registrationId: r2a, person: { ...omar, phone: "+966 50 000 1111" }, registration: reg({ sport: { extra: "Freestyle" } }) });
     const again = await owner1.client.query(api.players.get, { registrationId: r1 });
-    assert.equal(again.person.phone, "+966 50 000 1111");
+    assert.equal(again.person.phone, "+966500001111", "kept in full international form");
+    assert.equal(again.person.guardians[0].whatsapp, "+966551234567", "WhatsApp left empty is the phone");
     assert.equal(again.lastChange.by, null);
     assert.equal(again.registration.sport.position, "Midfielder");
 
@@ -137,7 +138,10 @@ describe("players", () => {
     await fails(bad({ birthDate: "2014-02-30" }), "BAD_BIRTH_DATE");
     await fails(bad({ birthDate: "2099-01-01" }), "BAD_BIRTH_DATE");
     await fails(bad({ email: "nope" }), "BAD_EMAIL");
-    await fails(bad({ guardians: [{ name: "", phone: "123456789" }] }), "GUARDIAN_NAME");
+    await fails(bad({ guardians: [{ name: "", phone: "+966551234567" }] }), "GUARDIAN_NAME");
+    await fails(bad({ phone: "+9661" }), "BAD_PHONE");
+    // No country set for this academy: a number typed at home can't be understood.
+    await fails(bad({ phone: "0512345678" }), "PHONE_NEEDS_COUNTRY");
     await fails(bad({}, reg({ sport: { heightCm: 900 } })), "BAD_HEIGHT");
     await fails(bad({}, reg({ regNumber: "has space" })), "BAD_NUMBER");
   });

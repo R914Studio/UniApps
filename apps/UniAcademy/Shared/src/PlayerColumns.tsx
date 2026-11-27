@@ -1,12 +1,13 @@
 // The players table's columns: what each shows, how wide it needs to be, and
 // the Settings card where the owner and admins pick them and their order.
 import { useMutation, useQuery } from "convex/react";
-import type { ReactNode } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { api } from "../../Backend/convex/_generated/api";
 import { DEFAULT_PLAYER_COLUMNS, PLAYER_COLUMNS, isPlayerColumn, type PlayerColumn } from "../../Backend/convex/columns";
 import { useI18n, type Key } from "./i18n";
 import { sportForm, type SportForm } from "./sports";
-import { Button, Card, useAction } from "./ui";
+import { showPhone, telTarget } from "../../Backend/convex/phones";
+import { Button, Card, useAction, waLink } from "./ui";
 
 type Academy = NonNullable<ReturnType<typeof useQuery<typeof api.academies.get>>>;
 export type PlayerRow = NonNullable<ReturnType<typeof useQuery<typeof api.players.list>>>[number];
@@ -15,7 +16,7 @@ type T = ReturnType<typeof useI18n>["t"];
 /** The room the name column needs; the others are fitted after it. */
 export const NAME_WIDTH = 210;
 
-type Ctx = { t: T; lang: "en" | "ar"; form: SportForm; teams: Map<string, { name: string; color: string }> };
+type Ctx = { t: T; lang: "en" | "ar"; form: SportForm; country: string | undefined; teams: Map<string, { name: string; color: string }> };
 
 type ColumnDef = {
   /** About how wide it needs to be, in pixels. */
@@ -27,11 +28,18 @@ type ColumnDef = {
   ltr?: boolean;
 };
 
+/** A link in a row: opens itself, not the player. */
+const stop = (e: ReactMouseEvent) => e.stopPropagation();
 const dash = (x: ReactNode) => (x === undefined || x === null || x === "" ? <span className="muted">—</span> : x);
+/** Free text on one line, cut with "…"; the whole text shows on hover. */
+const longText = (s: string) => dash(s && <span className="ellipsis cell-notes" dir="auto" title={s}>{s}</span>);
+const phoneLink = (s: string, country: string | undefined) => dash(s && <bdi dir="ltr"><a onClick={stop} href={`tel:${telTarget(s, country)}`}>{showPhone(s, country)}</a></bdi>);
+const emailLink = (s: string) => dash(s && <bdi dir="ltr" className="ellipsis"><a onClick={stop} href={`mailto:${s}`}>{s}</a></bdi>);
 
 export const COLUMNS: Record<PlayerColumn, ColumnDef> = {
   regNumber: { width: 110, label: ({ t }) => t("colRegNumber"), cell: (p) => <bdi dir="ltr">{p.regNumber}</bdi>, ltr: true },
   otherName: { width: 160, label: ({ t }) => t("otherName"), cell: (p) => <span dir="auto">{dash(p.otherName)}</span> },
+  middleName: { width: 130, label: ({ t }) => t("middleName"), cell: (p) => <span dir="auto">{dash(p.middleName)}</span> },
   age: { width: 64, label: ({ t }) => t("colAge"), cell: (p) => p.age },
   birthDate: { width: 116, label: ({ t }) => t("birthDate"), cell: (p) => <bdi dir="ltr">{p.birthDate}</bdi> },
   gender: { width: 80, label: ({ t }) => t("gender"), cell: (p, { t }) => t(p.gender) },
@@ -68,25 +76,37 @@ export const COLUMNS: Record<PlayerColumn, ColumnDef> = {
   heightCm: { width: 90, label: ({ t }) => t("heightCm"), cell: (p) => dash(p.heightCm) },
   weightKg: { width: 90, label: ({ t }) => t("weightKg"), cell: (p) => dash(p.weightKg) },
   nationality: { width: 110, label: ({ t }) => t("nationality"), cell: (p) => <span dir="auto">{dash(p.nationality)}</span> },
-  phone: { width: 140, label: ({ t }) => t("playerPhone"), cell: (p) => dash(p.phone && <bdi dir="ltr">{p.phone}</bdi>) },
+  idNumber: { width: 140, label: ({ t }) => t("idNumber"), cell: (p) => dash(p.idNumber && <bdi dir="ltr">{p.idNumber}</bdi>) },
+  phone: { width: 140, label: ({ t }) => t("playerPhone"), cell: (p, { country }) => phoneLink(p.phone, country) },
+  email: { width: 200, label: ({ t }) => t("playerEmail"), cell: (p) => emailLink(p.email) },
   guardian: {
-    width: 170,
+    width: 150,
     label: ({ t }) => t("colGuardian"),
-    cell: (p) =>
-      p.guardian ? (
-        <span className="cell-two">
-          <span dir="auto">{p.guardian.name}</span>
-          {p.guardian.phone && (
-            <bdi dir="ltr" className="muted small">
-              {p.guardian.phone}
-            </bdi>
-          )}
-        </span>
-      ) : (
-        dash("")
-      ),
+    // The name only: the phone and email have their own columns.
+    cell: (p) => dash(p.guardian?.name && <span dir="auto">{p.guardian.name}</span>),
   },
+  guardianRelation: { width: 120, label: ({ t }) => t("colGuardianRelation"), cell: (p) => <span dir="auto">{dash(p.guardianRelation)}</span> },
+  guardianPhone: { width: 140, label: ({ t }) => t("colGuardianPhone"), cell: (p, { country }) => phoneLink(p.guardianPhone, country) },
+  guardianWhatsapp: {
+    width: 140,
+    label: ({ t }) => t("colGuardianWhatsapp"),
+    cell: (p, { country }) => dash(p.guardianWhatsapp && <bdi dir="ltr"><a onClick={stop} href={waLink(p.guardianWhatsapp, country)} target="_blank" rel="noreferrer">{showPhone(p.guardianWhatsapp, country)}</a></bdi>),
+  },
+  guardianEmail: { width: 200, label: ({ t }) => t("colGuardianEmail"), cell: (p) => emailLink(p.guardianEmail) },
+  // Medical: empty for roles that may not see medical details.
+  bloodType: { width: 90, label: ({ t }) => t("bloodType"), cell: (p) => dash(p.bloodType && <bdi dir="ltr">{p.bloodType}</bdi>) },
+  allergies: { width: 180, label: ({ t }) => t("allergies"), cell: (p) => longText(p.allergies) },
+  conditions: { width: 180, label: ({ t }) => t("conditions"), cell: (p) => longText(p.conditions) },
+  medication: { width: 180, label: ({ t }) => t("medication"), cell: (p) => longText(p.medication) },
+  emergencyName: { width: 150, label: ({ t }) => t("emergencyName"), cell: (p) => <span dir="auto">{dash(p.emergencyName)}</span> },
+  emergencyPhone: { width: 140, label: ({ t }) => t("emergencyPhone"), cell: (p, { country }) => phoneLink(p.emergencyPhone, country) },
   joinDate: { width: 116, label: ({ t }) => t("joinDate"), cell: (p) => <bdi dir="ltr">{p.joinDate}</bdi> },
+  // One line, cut with "…"; the whole note shows on hover and in the profile.
+  notes: {
+    width: 220,
+    label: ({ t }) => t("notes"),
+    cell: (p) => longText(p.notes),
+  },
 };
 
 export type SortKey = "name" | PlayerColumn;
@@ -114,6 +134,11 @@ function sortValue(p: PlayerRow, key: SortKey, c: Ctx): string | number | undefi
       return v === "" || v === null ? undefined : (v as string | number | undefined);
     }
   }
+}
+
+/** Whether a player has something in a column (cards skip the empty ones). */
+export function hasValue(p: PlayerRow, key: PlayerColumn, c: Ctx): boolean {
+  return sortValue(p, key, c) !== undefined;
 }
 
 /** The players in the order of the clicked header. */
@@ -153,7 +178,7 @@ export function PlayerColumnsSection({ academy }: { academy: Academy }) {
   const save = useMutation(api.academies.setPlayerColumns);
   const { busy, error, run } = useAction();
   const form = sportForm(academy.sport);
-  const ctx: Ctx = { t, lang, form, teams: new Map() };
+  const ctx: Ctx = { t, lang, form, country: academy.country, teams: new Map() };
   const usable = PLAYER_COLUMNS.filter((c) => COLUMNS[c].applies?.(form) ?? true);
   const cols = chosenColumns(academy);
   const set = (next: PlayerColumn[]) => run(() => save({ academyId: academy._id, columns: next }));

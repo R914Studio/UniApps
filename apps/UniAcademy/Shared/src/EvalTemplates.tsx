@@ -7,7 +7,7 @@ import { api } from "../../Backend/convex/_generated/api";
 import type { Doc } from "../../Backend/convex/_generated/dataModel";
 import { useI18n } from "./i18n";
 import { evalSuggestions } from "./sports";
-import { Button, Card, Field, useAction } from "./ui";
+import { Button, Card, Field, useAction, useNoEnterSubmitFromLists } from "./ui";
 
 type Academy = NonNullable<ReturnType<typeof useQuery<typeof api.academies.get>>>;
 type Template = Doc<"evalTemplates"> & { byName: string; canChange: boolean };
@@ -80,6 +80,7 @@ function TemplateForm({ academy, editing, onDone }: { academy: Academy; editing:
   const [name, setName] = useState(editing?.name ?? "");
   const [items, setItems] = useState<string[]>(editing?.items.length ? [...editing.items] : [""]);
   const { busy, error, run } = useAction();
+  const lists = useNoEnterSubmitFromLists();
   const taken = new Set(items.map((i) => i.trim().toLowerCase()));
   const suggestions = [...new Set([...used, ...evalSuggestions(academy.sport).map((s) => s[lang])])];
   const chips = suggestions.filter((s) => !taken.has(s.toLowerCase())).slice(0, 16);
@@ -92,8 +93,10 @@ function TemplateForm({ academy, editing, onDone }: { academy: Academy; editing:
 
   return (
     <form
+      onKeyDown={lists.onKeyDown}
       onSubmit={(e) => {
         e.preventDefault();
+        if (lists.skip()) return;
         run(async () => {
           if (editing) await update({ templateId: editing._id, name, items });
           else await create({ academyId: academy._id, name, items });

@@ -8,7 +8,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../Backend/convex/_generated/api";
 import type { Doc, Id } from "../../Backend/convex/_generated/dataModel";
 import { useI18n } from "./i18n";
-import { Button, Card, Field, useAction } from "./ui";
+import { Button, Card, Field, Modal, useAction } from "./ui";
 
 type Academy = NonNullable<ReturnType<typeof useQuery<typeof api.academies.get>>>;
 type Evaluation = Doc<"evaluations"> & { byName: string; canChange: boolean };
@@ -174,19 +174,76 @@ function Bars({ evaluation, previous }: { evaluation: { criteria: Row[] }; previ
   );
 }
 
+/**
+ * From the players list (⋮ → Evaluate): a new evaluation in a pop-up, the same
+ * as Add evaluation on the player's profile.
+ */
+export function QuickEvaluation({
+  academy,
+  player,
+  onClose,
+}: {
+  academy: Academy;
+  player: { _id: Id<"registrations">; firstName: string; lastName: string };
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const data = useQuery(api.evaluations.list, { registrationId: player._id });
+  const templates = useQuery(api.evalTemplates.list, { academyId: academy._id });
+  const title = t("evaluationOf", { name: `${player.firstName} ${player.lastName}` });
+  if (!data || !templates) {
+    return (
+      <Modal title={title} onClose={onClose}>
+        <p className="muted">…</p>
+      </Modal>
+    );
+  }
+  if (templates.length === 0) {
+    const manager = ["owner", "admin"].includes(academy.role);
+    return (
+      <Modal title={t("noTemplatesTitle")} onClose={onClose}>
+        <p>{manager ? t("noTemplatesManager") : t("noTemplatesCoach")}</p>
+        <div className="row end">
+          <Button type="button" onClick={onClose}>
+            {t("close")}
+          </Button>
+          {manager && (
+            <Link to={`/a/${academy._id}/settings#templates`} className="btn btn-primary">
+              {t("goToTemplates")}
+            </Link>
+          )}
+        </div>
+      </Modal>
+    );
+  }
+  return (
+    <EvaluationForm
+      registrationId={player._id}
+      editing={null}
+      latest={(data.evaluations as Evaluation[])[0]}
+      templates={templates}
+      onDone={onClose}
+      modalTitle={title}
+    />
+  );
+}
+
 function EvaluationForm({
   registrationId,
   editing,
   latest,
   templates,
   onDone,
+  modalTitle,
 }: {
-  academy: Academy;
+  academy?: Academy;
   registrationId: Id<"registrations">;
   editing: Evaluation | null;
   latest?: Evaluation;
   templates: Doc<"evalTemplates">[];
   onDone: () => void;
+  /** Shown in a pop-up with this title, instead of on the page. */
+  modalTitle?: string;
 }) {
   const { t } = useI18n();
   const add = useMutation(api.evaluations.add);
@@ -216,9 +273,7 @@ function EvaluationForm({
     });
   };
 
-  return (
-    <form onSubmit={save}>
-      <Card title={editing ? t("editEvaluation") : t("addEvaluation")}>
+  const body = (
         <div className="stack">
           <div className="row wrap eval-start">
             <Field label={t("evaluationDate")}>
@@ -277,7 +332,19 @@ function EvaluationForm({
             </Button>
           </div>
         </div>
-      </Card>
+  );
+  if (modalTitle) {
+    return (
+      <Modal title={modalTitle} onClose={onDone}>
+        <form onSubmit={save} className="eval-modal">
+          {body}
+        </form>
+      </Modal>
+    );
+  }
+  return (
+    <form onSubmit={save}>
+      <Card title={editing ? t("editEvaluation") : t("addEvaluation")}>{body}</Card>
     </form>
   );
 }

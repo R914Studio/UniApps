@@ -15,7 +15,9 @@ import type * as devSeed from "../devSeed.js";
 import type * as evalTemplates from "../evalTemplates.js";
 import type * as evaluations from "../evaluations.js";
 import type * as match from "../match.js";
+import type * as migrations from "../migrations.js";
 import type * as model from "../model.js";
+import type * as phones from "../phones.js";
 import type * as places from "../places.js";
 import type * as players from "../players.js";
 import type * as staff from "../staff.js";
@@ -36,7 +38,9 @@ declare const fullApi: ApiFromModules<{
   evalTemplates: typeof evalTemplates;
   evaluations: typeof evaluations;
   match: typeof match;
+  migrations: typeof migrations;
   model: typeof model;
+  phones: typeof phones;
   places: typeof places;
   players: typeof players;
   staff: typeof staff;
@@ -74,4 +78,5 @@ export declare const components: {
   auth: import("@convex-dev/auth/_generated/component.js").ComponentApi<"auth">;
   authPassword: import("@convex-dev/auth/components/password/_generated/component.js").ComponentApi<"authPassword">;
   authUsername: import("@convex-dev/auth/components/username/_generated/component.js").ComponentApi<"authUsername">;
+  authGoogle: import("@convex-dev/auth/components/google/_generated/component.js").ComponentApi<"authGoogle">;
 };

@@ -38,9 +38,20 @@ npx vite Web-App                 # the web page, at http://localhost:5280
 
 `npm test` runs the end-to-end tests against the local backend (it must be running); `npm run typecheck` checks all the TypeScript.
 
-## Before going online
+The local backend is for building and testing; its data stays on this PC.
 
-- Link a Convex account (`npx convex login`) and deploy to the cloud.
+## The online backend
+
+Real data lives in Convex: project **uniacademy** in Rafed's personal team, deployment **production** (Europe, Ireland). Its dashboard is at https://dashboard.convex.dev/t/rafed-alwani/uniacademy.
+
+- **Use it:** double-click **`run-online.bat`** (or `npm run web:online`). The web page opens at http://localhost:5281 and talks to the online backend. It can run beside the local one.
+- **Update it** after changing the backend: `npm run deploy`.
+- Two files on this PC hold its settings; git ignores both, and they aren't in the repository: `Backend/.env.production.local` (the deploy key, which allows `npm run deploy`) and `Web-App/.env.online.local` (the backend's address). On another PC, make a new deploy key with `npx convex deployment token create <name> --deployment rafed-alwani:uniacademy:production --save-env .env.production.local` from `Backend`.
+- `TRUST_UNVERIFIED_EMAILS` is **not** set online, so until email confirmation (below) is added, staff can't accept invitations there. The test-data tool (`devSeed`) refuses to run there too.
+
+## Before going fully online
+
+- ~~Link a Convex account and deploy to the cloud.~~ Done (see above).
 - Switch sign-in to Convex Auth's **emailPassword** method with **Resend** (confirmed emails, password reset by email) and add **Google** sign-in; then remove the `TRUST_UNVERIFIED_EMAILS` setting, which only exists so invitations can be accepted locally without an email service.
 - Host the web page on Vercel.
 - Serve player photos through short-lived signed links (spec §12). For now they use Convex's file links, which can't be guessed but don't expire.

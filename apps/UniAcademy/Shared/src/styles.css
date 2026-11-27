@@ -63,6 +63,12 @@ input, select, textarea {
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--gold); outline-offset: 0; border-color: var(--gold); }
 input[type="color"] { padding: 3px; width: 64px; height: 40px; }
 textarea { resize: vertical; }
+/* Arabic: the cursor starts on the right in every field, even an empty one or
+   one whose text runs left to right (email). No specificity, so a class can
+   still centre a field. */
+:where([dir="rtl"]) :where(input, textarea) { text-align: right; }
+/* Phone numbers always start on the left, in both languages. */
+input[type="tel"] { text-align: left; }
 
 .btn {
   font: inherit;
@@ -147,7 +153,21 @@ textarea { resize: vertical; }
 
 /* Dialogs */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; padding: 20px; z-index: 10; }
-.modal { width: min(480px, 100%); background: var(--surface); border: 1px solid var(--gold-deep); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.confirm-message { margin: 0; display: flex; flex-direction: column; gap: 8px; line-height: 1.6; }
+.modal { width: min(480px, 100%); background: var(--surface); border: 1px solid var(--gold-deep); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 16px; max-height: calc(100dvh - 40px); overflow-y: auto; }
+/* ⋮ beside a player: a small list of actions floating above the page. */
+.action-menu { display: inline-flex; flex: none; }
+.action-menu-button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--muted);
+  font-size: 20px; line-height: 1; cursor: pointer; display: grid; place-items: center; font-weight: 700; }
+.action-menu-button:hover, .action-menu-button.on { background: var(--raised); color: var(--text); border-color: var(--edge); }
+.action-menu-list { position: fixed; z-index: 20; min-width: 190px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+  background: var(--surface); border: 1px solid var(--gold-deep); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.35);
+  animation: menu-in .14s ease-out; }
+.action-menu-list button { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: none; border-radius: 8px;
+  background: none; color: var(--text); font: inherit; font-size: 14px; text-align: start; cursor: pointer; white-space: nowrap; }
+.action-menu-list button:hover, .action-menu-list button:focus-visible { background: var(--raised); outline: none; }
+.action-menu-icon { width: 18px; text-align: center; color: var(--gold-bright); }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
 
 @media (max-width: 640px) {
   .page { padding: 14px; }
@@ -281,6 +301,13 @@ body.no-scroll { overflow: hidden; }
 .player-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface);
   border: 1px solid var(--edge); text-decoration: none; transition: border-color .12s, transform .12s; }
 .player-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.player-card { cursor: pointer; color: var(--text); }
+.player-card:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* The chosen fields: label, then value on one line, cut with "…" if long. */
+.card-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; margin-top: 4px; font-size: 13px; }
+.card-field { display: contents; }
+.card-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-value .ellipsis { display: block; }
 .player-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-photo { border-radius: 50%; object-fit: cover; flex: none; background: var(--raised); }
 .player-photo.empty { display: grid; place-items: center; color: var(--gold-bright); font-weight: 700; }
@@ -519,10 +546,23 @@ body.has-sidebar #root { padding-inline-start: 232px; }
 .players-table .col-name a { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 600; }
 .players-table .col-name a:hover bdi { text-decoration: underline; text-underline-offset: 3px; }
 .players-table .player-photo { flex: none; }
+.players-table td.col-menu, .players-table th.col-menu { width: 44px; padding: 4px 6px; text-align: end; }
+/* Hovering a photo shows it 5 times bigger, growing out from the name's side
+   (a short pause first, so moving across the list doesn't flash every photo). */
+@media (hover: hover) {
+  .players-page img.player-photo { position: relative; z-index: 1; transform-origin: left center;
+    transition: transform .25s cubic-bezier(.2,.8,.3,1.2), box-shadow .25s ease; }
+  [dir="rtl"] .players-page img.player-photo { transform-origin: right center; }
+  .players-page img.player-photo:hover { transform: scale(5); z-index: 8;
+    box-shadow: 0 0 0 .4px var(--gold), 0 3px 10px rgba(0,0,0,.45); transition-delay: .12s; }
+  /* A card's own hover lift keeps the photo inside it: raise the card above its neighbours. */
+  .players-page .player-card:has(img.player-photo:hover) { position: relative; z-index: 8; }
+}
 .players-table .jersey.small { display: inline-grid; min-width: 30px; height: 30px; font-size: 13px; padding: 0 6px; border-radius: 8px; }
 .cell-teams { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .cell-team { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .cell-two { display: flex; flex-direction: column; line-height: 1.25; }
+.cell-notes { display: block; max-width: 260px; }
 .column-row .column-num { width: 22px; text-align: center; color: var(--gold); font-weight: 700; }
 .column-row.fixed { opacity: .8; }
 .column-row select { min-width: 0; }
@@ -574,3 +614,27 @@ body.has-sidebar #root { padding-inline-start: 232px; }
 .view-switch { display: inline-flex; border: 1px solid var(--edge); border-radius: 99px; overflow: hidden; flex: none; }
 .view-switch button { font: inherit; font-size: 13px; border: none; background: transparent; color: var(--text); padding: 5px 12px; cursor: pointer; min-height: 32px; }
 .view-switch button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+
+/* A player's photo, large. */
+.photo-viewer { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.85); display: grid; place-items: center; padding: 24px; animation: viewer-in .15s ease-out; }
+.photo-viewer figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 100%; }
+.photo-viewer img { display: block; width: min(92vw, calc(100vh - 140px), 640px); height: auto; aspect-ratio: 1; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.6); object-fit: contain; background: #000; }
+.photo-viewer figcaption { display: flex; align-items: center; gap: 14px; color: #fff; font-weight: 600; font-size: 16px; flex-wrap: wrap; justify-content: center; }
+.photo-viewer figcaption .btn { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.3); }
+.photo-viewer-close { position: absolute; top: 14px; inset-inline-end: 14px; width: 44px; height: 44px; border-radius: 50%; border: none; background: rgba(255,255,255,.14); color: #fff; font-size: 18px; cursor: pointer; }
+.photo-viewer-close:hover { background: rgba(255,255,255,.26); }
+.profile-photo:not(:disabled) { cursor: zoom-in; }
+@keyframes viewer-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Sign in with Google: Google's look (white, its "G"), then a line before the email form. */
+.google-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; background: #fff; color: #1f1f1f; border: 1px solid #dadce0; font-weight: 600; min-height: 44px; }
+.google-button:hover:not(:disabled) { background: #f2f2f2; }
+.or-line { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+.or-line::before, .or-line::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
+
+/* The academy's logo at the top of its details, with Upload / Change and Remove beside it. */
+.logo-editor { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.logo-editor-side { display: flex; flex-direction: column; gap: 6px; }
+.logo-editor-side .field-hint { margin: 0; }
+.btn.disabled { opacity: .6; pointer-events: none; }
+
