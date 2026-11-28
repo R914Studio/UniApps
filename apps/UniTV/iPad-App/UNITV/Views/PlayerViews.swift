@@ -71,6 +71,7 @@ struct VideoBadges: View {
                     }
                 }
                 Badge(text: now.title, fill: .black, color: Theme.text).lineLimit(1)
+                ResolutionBadge()
             }
         }
     }
@@ -139,6 +140,8 @@ struct SeekRow: View {
 struct ControlRow: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var player: MPVPlayer
+    /// The row in the full-screen controls.
+    var fullscreen = false
 
     var body: some View {
         let tl = player.timeline
@@ -162,6 +165,7 @@ struct ControlRow: View {
             StepButtons()
             Spacer(minLength: 8)
             VolumeControls(sliderWidth: 140)
+            PictureButton(fullscreen: fullscreen)
             if player.canPiP {
                 AppButton(kind: .ghost, icon: "pip.enter", enabled: player.isPlaying) { player.startPiP() }
                     .accessibilityLabel("Picture in picture")
@@ -234,7 +238,10 @@ struct PlayerPage: View {
                 }
                 if let now = model.now {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(now.title).font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                        HStack(spacing: 10) {
+                            Text(now.title).font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                            ResolutionBadge()
+                        }
                         if !now.subtitle.isEmpty {
                             Text(now.subtitle).font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
                         }
@@ -299,7 +306,10 @@ struct FullscreenPlayer: View {
                             .accessibilityLabel("Back to the app")
                         if let now = model.now {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(now.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                                HStack(spacing: 10) {
+                                    Text(now.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                                    ResolutionBadge()
+                                }
                                 if !now.subtitle.isEmpty {
                                     Text(now.subtitle).font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
                                 }
@@ -308,7 +318,7 @@ struct FullscreenPlayer: View {
                         Spacer()
                     }
                     SeekRow()
-                    ControlRow()
+                    ControlRow(fullscreen: true)
                 }
                 .padding(18)
                 .background(RoundedRectangle(cornerRadius: 16).fill(Theme.card.opacity(0.94)))
@@ -330,6 +340,8 @@ struct FullscreenPlayer: View {
             }
         })
         .onAppear { show(true) }
+        // The controls stay up while the Picture panel is open.
+        .onChange(of: model.pictureOpen) { _, _ in show(true) }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
     }
@@ -340,7 +352,7 @@ struct FullscreenPlayer: View {
         if on {
             hideTask = Task {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
-                if !Task.isCancelled { withAnimation { controls = false } }
+                if !Task.isCancelled && !model.pictureOpen { withAnimation { controls = false } }
             }
         }
     }

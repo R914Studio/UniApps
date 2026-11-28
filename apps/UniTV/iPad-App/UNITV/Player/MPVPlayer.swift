@@ -61,6 +61,13 @@ final class MPVView: UIView {
 
     /// Called with the view's width in pixels whenever it changes.
     var onResize: ((Int) -> Void)?
+    /// Called when the view is put in a window (or taken out).
+    var onWindow: (() -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        onWindow?()
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -70,7 +77,9 @@ final class MPVView: UIView {
 
 /// Draws mpv's frames on the CPU (mpv's software renderer, so it also
 /// works in the background for picture-in-picture) into pixel buffers and
-/// hands them to the display layer.
+/// hands them to the display layer. With AI upscaling on (and the app in
+/// front), a picture smaller than the view is drawn at its own size and
+/// enlarged by MetalFX on the graphics chip (see Upscaler).
 final class FrameRenderer {
     private let queue = DispatchQueue(label: "unitv.render", qos: .userInteractive)
     private var ctx: OpaquePointer?
@@ -87,6 +96,20 @@ final class FrameRenderer {
     /// Never draw narrower than this, so picture-in-picture (which can be
     /// made bigger than the view) stays sharp.
     private let minWidth = 960
+    /// Upscaled pictures are at most this wide, and at most twice the original.
+    private let maxUpscaledWidth = 3840
+    /// AI upscaling is turned on (Picture settings).
+    private var upscaleOn = false
+    /// The app is in front (the graphics chip can't be used in the background).
+    private var foreground = true
+    private var upscaler: Upscaler?
+    private var upscalerTried = false
+    private var upscaling = false
+    /// Called (on the main thread) when upscaling starts or stops.
+    var onUpscaling: ((Bool) -> Void)?
+    /// Called (on the main thread) with the first frame of each stream.
+    var onFirstFrame: (() -> Void)?
+    private var sentFirstFrame = false
 
     init?(mpv: OpaquePointer, layer: AVSampleBufferDisplayLayer) {
         self.layer = layer
@@ -116,6 +139,25 @@ final class FrameRenderer {
         lock.unlock()
     }
 
+    func setUpscale(_ on: Bool) {
+        lock.lock()
+        upscaleOn = on
+        lock.unlock()
+    }
+
+    func setForeground(_ on: Bool) {
+        lock.lock()
+        foreground = on
+        lock.unlock()
+    }
+
+    /// A new stream is starting.
+    func newStream() {
+        lock.lock()
+        sentFirstFrame = false
+        lock.unlock()
+    }
+
     func clear() {
         DispatchQueue.main.async { self.layer.flushAndRemoveImage() }
     }
@@ -127,7 +169,11 @@ final class FrameRenderer {
         lock.lock()
         var (w, h) = videoSize
         let shown = viewWidth
+        let wantUpscale = upscaleOn && foreground
+        let first = !sentFirstFrame
+        sentFirstFrame = true
         lock.unlock()
+        if first { DispatchQueue.main.async { self.onFirstFrame?() } }
         if w <= 0 || h <= 0 { (w, h) = (1280, 720) }
         let limit = shown > 0 ? min(maxWidth, max(minWidth, shown)) : maxWidth
         if w > limit {
@@ -136,6 +182,18 @@ final class FrameRenderer {
         }
         w -= w % 2
         h -= h % 2
+        // Upscale only what the view shows noticeably bigger than it is.
+        var out: (Int, Int)?
+        if wantUpscale && shown > w * 11 / 10 {
+            if !upscalerTried {
+                upscalerTried = true
+                upscaler = Upscaler()
+            }
+            if upscaler != nil {
+                let ow = min(shown, w * 2, maxUpscaledWidth) & ~1
+                out = (ow, (h * ow / w) & ~1)
+            }
+        }
         guard let buffer = pixelBuffer(w, h) else { return }
         CVPixelBufferLockBaseAddress(buffer, [])
         guard let base = CVPixelBufferGetBaseAddress(buffer) else {
@@ -162,19 +220,19 @@ final class FrameRenderer {
         var image = vImage_Buffer(data: base, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: stride)
         vImageOverwriteChannelsWithScalar_ARGB8888(255, &image, &image, 0x1, vImage_Flags(kvImageNoFlags))
         CVPixelBufferUnlockBaseAddress(buffer, [])
-        enqueue(buffer)
+        let big = out.flatMap { upscaler?.upscale(buffer, to: $0.0, $0.1) }
+        if (big != nil) != upscaling {
+            upscaling = big != nil
+            let on = upscaling
+            DispatchQueue.main.async { self.onUpscaling?(on) }
+        }
+        enqueue(big ?? buffer)
     }
 
     private func pixelBuffer(_ w: Int, _ h: Int) -> CVPixelBuffer? {
         if pool == nil || poolSize != (w, h) {
-            let attrs: [String: Any] = [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: w,
-                kCVPixelBufferHeightKey as String: h,
-                kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
-            ]
             pool = nil
-            CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &pool)
+            CVPixelBufferPoolCreate(nil, nil, pixelBufferAttributes(w, h), &pool)
             poolSize = (w, h)
             format = nil
         }
@@ -242,6 +300,10 @@ final class MPVPlayer: ObservableObject {
     @Published private(set) var isVod = false
     /// Waiting for the network.
     @Published private(set) var buffering = false
+    /// The picture's own size ("1080p · 50 fps"), once known.
+    @Published private(set) var videoInfo: String?
+    /// The picture is being enlarged by AI upscaling right now.
+    @Published private(set) var upscaling = false
     var onExit: ((PlayerExit) -> Void)?
 
     let view = MPVView(frame: CGRect(x: 0, y: 0, width: 16, height: 9))
@@ -259,6 +321,11 @@ final class MPVPlayer: ObservableObject {
     private var cacheEnd: Double?
     private var paused = false
     private var opened = false
+    private var picture = Picture()
+    private var pictureApplied = false
+    private var sourceWidth = 0
+    private var sourceHeight = 0
+    private var fps = 0.0
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -287,21 +354,33 @@ final class MPVPlayer: ObservableObject {
         guard mpv_initialize(mpv) >= 0 else { return }
         renderer = FrameRenderer(mpv: mpv, layer: view.displayLayer)
         view.onResize = { [weak renderer] w in renderer?.setViewWidth(w) }
+        renderer?.onUpscaling = { [weak self] on in MainActor.assumeIsolated { self?.upscaling = on } }
+        renderer?.onFirstFrame = { [weak self] in MainActor.assumeIsolated { self?.pipReady() } }
+        view.onWindow = { [weak self] in MainActor.assumeIsolated { self?.pipReady() } }
+        // The graphics chip is off-limits in the background: upscaling pauses there.
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.renderer?.setForeground(false) }
+        }
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.renderer?.setForeground(true) }
+        }
         for (name, format) in [("time-pos", MPV_FORMAT_DOUBLE), ("duration", MPV_FORMAT_DOUBLE),
                                ("demuxer-cache-time", MPV_FORMAT_DOUBLE), ("pause", MPV_FORMAT_FLAG),
                                ("paused-for-cache", MPV_FORMAT_FLAG), ("dwidth", MPV_FORMAT_INT64),
-                               ("dheight", MPV_FORMAT_INT64)] {
+                               ("dheight", MPV_FORMAT_INT64), ("video-params/w", MPV_FORMAT_INT64),
+                               ("video-params/h", MPV_FORMAT_INT64), ("container-fps", MPV_FORMAT_DOUBLE)] {
             mpv_observe_property(mpv, 0, name, format)
         }
-        // Picture-in-picture, also by itself when leaving the app while playing.
-        if AVPictureInPictureController.isPictureInPictureSupported() {
-            pipDelegate.player = self
-            let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: view.displayLayer,
-                                                                    playbackDelegate: pipDelegate)
-            let controller = AVPictureInPictureController(contentSource: source)
-            controller.delegate = pipDelegate
-            controller.canStartPictureInPictureAutomaticallyFromInline = true
-            pip = controller
+        pipDelegate.player = self
+        // The layer's clock runs while something plays: that's how iOS tells
+        // video is playing, so that swiping home starts picture-in-picture.
+        var timebase: CMTimebase?
+        CMTimebaseCreateWithSourceClock(allocator: nil, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &timebase)
+        if let timebase {
+            CMTimebaseSetTime(timebase, time: CMClockGetTime(CMClockGetHostTimeClock()))
+            CMTimebaseSetRate(timebase, rate: 0)
+            view.displayLayer.controlTimebase = timebase
         }
         let me = Unmanaged.passUnretained(self).toOpaque()
         mpv_set_wakeup_callback(mpv, { ctx in
@@ -326,6 +405,9 @@ final class MPVPlayer: ObservableObject {
         paused = false
         opened = false
         timeline = nil
+        videoInfo = nil
+        (sourceWidth, sourceHeight, fps) = (0, 0, 0)
+        renderer?.newStream()
         isVod = opts.vod
         timeshiftSecs = opts.vod ? 0 : opts.timeshiftSecs
         setString("volume", String(Int(opts.volume.rounded())))
@@ -339,12 +421,66 @@ final class MPVPlayer: ObservableObject {
         setString("start", opts.vod && opts.startSecs > 1 ? "+\(Int(opts.startSecs))" : "none")
         command("loadfile", [url, "replace"])
         isPlaying = true
+        pipReady()
     }
 
-    var canPiP: Bool { pip != nil }
+    var canPiP: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
 
     func startPiP() {
+        pipReady()
         pip?.startPictureInPicture()
+    }
+
+    /// Picture-in-picture, also by itself when leaving the app while playing.
+    /// iOS only starts it by itself if, at the moment the app is left, the
+    /// controller already sees the video on screen and playing. Made the
+    /// first time the video view is in a window (made at launch, before the
+    /// view was anywhere, the first swipe home did nothing), and told again
+    /// whenever playback starts, pauses or the view moves.
+    private func pipReady() {
+        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        if pip == nil, view.window != nil {
+            let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: view.displayLayer,
+                                                                    playbackDelegate: pipDelegate)
+            let controller = AVPictureInPictureController(contentSource: source)
+            controller.delegate = pipDelegate
+            controller.canStartPictureInPictureAutomaticallyFromInline = true
+            pip = controller
+        }
+        syncClock()
+        pip?.invalidatePlaybackState()
+    }
+
+    /// Runs the layer's clock while something plays; stops it when paused or stopped.
+    private func syncClock() {
+        guard let tb = view.displayLayer.controlTimebase else { return }
+        let running = isPlaying && !paused
+        if running && CMTimebaseGetRate(tb) == 0 {
+            CMTimebaseSetTime(tb, time: CMClockGetTime(CMClockGetHostTimeClock()))
+        }
+        CMTimebaseSetRate(tb, rate: running ? 1 : 0)
+    }
+
+    /// Applies picture settings, at once if something is playing.
+    func setPicture(_ p: Picture) {
+        let old = picture
+        picture = p
+        renderer?.setUpscale(p.aiUpscale && Upscaler.supported)
+        if !pictureApplied || p.hqScaling != old.hqScaling {
+            setString("sw-fast", p.hqScaling ? "no" : "yes")
+        }
+        if pictureApplied && p.sameFilters(as: old) {
+            // Only numbers changed: tell the running filters (no restart, no stutter).
+            if p.hasColour && p.eqValues.map(\.1) != old.eqValues.map(\.1) {
+                for (name, value) in p.eqValues { command("vf-command", ["ueq", name, value]) }
+            }
+            if p.hasSharpness && p.casStrength != old.casStrength {
+                command("vf-command", ["ucas", "strength", p.casStrength])
+            }
+        } else {
+            setString("vf", p.mpvFilters)
+        }
+        pictureApplied = true
     }
 
     /// Seconds forward (or back, negative) from where playback is.
@@ -360,11 +496,14 @@ final class MPVPlayer: ObservableObject {
         isPlaying = false
         timeline = nil
         buffering = false
+        videoInfo = nil
+        syncClock()
     }
 
     func setPaused(_ on: Bool) {
         setString("pause", on ? "yes" : "no")
         paused = on
+        syncClock()
         publish()
     }
 
@@ -414,26 +553,37 @@ final class MPVPlayer: ObservableObject {
                         if firstPos == nil { firstPos = v }
                     case "duration": duration = v
                     case "demuxer-cache-time": cacheEnd = v
+                    case "container-fps":
+                        fps = v
+                        updateVideoInfo()
                     default: break
                     }
                 } else if prop.format == MPV_FORMAT_FLAG, let p = prop.data {
                     let v = p.assumingMemoryBound(to: Int32.self).pointee != 0
                     if name == "pause" {
                         paused = v
+                        syncClock()
                         pip?.invalidatePlaybackState()
                     }
                     if name == "paused-for-cache" { buffering = v }
                 } else if prop.format == MPV_FORMAT_INT64, let p = prop.data {
                     let v = Int(p.assumingMemoryBound(to: Int64.self).pointee)
-                    if name == "dwidth" { videoWidth = v }
-                    if name == "dheight" { videoHeight = v }
+                    switch name {
+                    case "dwidth": videoWidth = v
+                    case "dheight": videoHeight = v
+                    case "video-params/w": sourceWidth = v
+                    case "video-params/h": sourceHeight = v
+                    default: break
+                    }
                     renderer?.setVideoSize(videoWidth, videoHeight)
+                    updateVideoInfo()
                 } else if name == "time-pos" {
                     pos = nil
                 }
                 publish()
             case MPV_EVENT_FILE_LOADED:
                 opened = true
+                pipReady()
             case MPV_EVENT_END_FILE:
                 guard let data = event.pointee.data else { break }
                 let end = data.assumingMemoryBound(to: mpv_event_end_file.self).pointee
@@ -442,6 +592,8 @@ final class MPVPlayer: ObservableObject {
                 guard isPlaying else { break }
                 isPlaying = false
                 timeline = nil
+                videoInfo = nil
+                syncClock()
                 let exit: PlayerExit
                 if end.reason == MPV_END_FILE_REASON_EOF {
                     exit = isVod ? .ended : .dropped
@@ -455,6 +607,12 @@ final class MPVPlayer: ObservableObject {
                 break
             }
         }
+    }
+
+    private func updateVideoInfo() {
+        guard isPlaying, let res = resolutionLabel(width: sourceWidth, height: sourceHeight) else { return }
+        let info = fps > 1 ? "\(res) · \(Int(fps.rounded())) fps" : res
+        if info != videoInfo { videoInfo = info }
     }
 
     private func publish() {

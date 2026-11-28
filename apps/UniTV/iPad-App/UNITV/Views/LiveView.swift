@@ -329,7 +329,10 @@ struct LivePanel: View {
             if let s = stream {
                 Text(s.quality.isEmpty ? "Channel \(s.num)" : "Channel \(s.num) · \(s.quality)")
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                Text(s.title).font(.system(size: 21, weight: .bold)).foregroundStyle(Theme.text).lineLimit(2)
+                HStack(spacing: 10) {
+                    Text(s.title).font(.system(size: 21, weight: .bold)).foregroundStyle(Theme.text).lineLimit(2)
+                    if model.now?.media == .live(s.id) { ResolutionBadge() }
+                }
                 HStack(spacing: 10) {
                     AccentButton(label: "Watch") { model.watchLive(s.id) }
                     AppButton(kind: .soft, icon: "clock.arrow.circlepath", label: "Catch-up", height: 48, enabled: s.archiveDays > 0) {

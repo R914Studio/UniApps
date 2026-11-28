@@ -91,6 +91,44 @@ final class DataTests: XCTestCase {
         XCTAssertFalse(WatchProgress(pos: 30, dur: 1000, at: 0, title: "x").resumable)
     }
 
+    func testPictureFilters() throws {
+        var p = Picture()
+        // Recommended: deinterlace and deband only.
+        XCTAssertEqual(p.mpvFilters, "@udeint:lavfi-bwdif=mode=send_field:deint=interlaced,@udeband:lavfi-gradfun=strength=1.2:radius=16")
+        p.deinterlace = false
+        p.deband = false
+        XCTAssertEqual(p.mpvFilters, "")
+        p.brightness = 10
+        p.sharpness = 50
+        XCTAssertEqual(p.mpvFilters, "@ueq:lavfi-eq=brightness=0.100:contrast=1.000:saturation=1.000:gamma=1.000,@ucas:lavfi-cas=strength=0.500")
+        // Moving a slider that's already off 0 keeps the same filters (changed live).
+        var q = p
+        q.brightness = 20
+        XCTAssertTrue(q.sameFilters(as: p))
+        q.sharpness = 0
+        XCTAssertFalse(q.sameFilters(as: p))
+    }
+
+    func testPictureReadsTheWindowsSettings() throws {
+        let json = #"{"server":"h","username":"u","picture":{"ai_upscale":false,"rtx_hdr":true,"smooth_motion":true,"sharpness":30,"gamma":-5}}"#
+        let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+        XCTAssertFalse(s.picture.aiUpscale)
+        XCTAssertTrue(s.picture.deband)
+        XCTAssertEqual(s.picture.sharpness, 30)
+        XCTAssertEqual(s.picture.gamma, -5)
+        XCTAssertEqual(Settings().picture, Picture())
+    }
+
+    func testResolutionLabels() {
+        XCTAssertEqual(resolutionLabel(width: 1920, height: 1080), "1080p")
+        XCTAssertEqual(resolutionLabel(width: 1920, height: 800), "1080p")
+        XCTAssertEqual(resolutionLabel(width: 1280, height: 720), "720p")
+        XCTAssertEqual(resolutionLabel(width: 720, height: 576), "576p")
+        XCTAssertEqual(resolutionLabel(width: 3840, height: 2160), "4K")
+        XCTAssertEqual(resolutionLabel(width: 640, height: 360), "360p")
+        XCTAssertNil(resolutionLabel(width: 0, height: 0))
+    }
+
     func testSettingsReadTheWindowsFormat() throws {
         let json = #"{"server":"h","username":"u","password":"p","stream_format":"m3u8","channels":[{"name":"A","stream_id":"5","custom_url":""}],"pip_on_top":true}"#
         let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))

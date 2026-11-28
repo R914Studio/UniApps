@@ -1,16 +1,49 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// Quick Access: the player on top and the favourite channels under it as
-// numbered tiles. "Edit order" lets tiles be dragged, removed and added.
+// Quick Access, laid out like the Windows app's: the favourite channels as a
+// list on the left (logo and name), the player on the right, and what's on
+// now under it. "Edit order" lets rows be dragged, removed and added.
 // Port of the Windows app's ui/quick.rs.
 
-private let tileHeight: CGFloat = 60
-private let tileGap: CGFloat = 10
+private let listWidth: CGFloat = 320
+private let minList: CGFloat = 240
+private let rowHeight: CGFloat = 56
+private let logoSize: CGFloat = 38
+private let headerHeight: CGFloat = 56
+/// Room under the player for what's on now.
+private let infoHeight: CGFloat = 96
+private let gap: CGFloat = 16
 
 struct QuickView: View {
     @EnvironmentObject var model: AppModel
     @State private var adding = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let listW = max(min(listWidth, geo.size.width * 0.34), minList)
+            let rightW = geo.size.width - listW - gap
+            // The player as big as fits with what's on now under it.
+            let cardH = min(rightW * 9 / 16 + controlsHeight, geo.size.height - infoHeight - gap)
+            HStack(alignment: .top, spacing: gap) {
+                QuickList(adding: $adding).frame(width: listW)
+                VStack(alignment: .leading, spacing: gap) {
+                    PlayerCard(idle: "Pick a channel on the left").frame(height: max(cardH, 200))
+                    QuickNowOn()
+                    Spacer(minLength: 0)
+                }
+                .frame(width: rightW)
+            }
+            .padding(.bottom, 16)
+        }
+        .sheet(isPresented: $adding) { AddStreamSheet() }
+    }
+}
+
+/// The Quick Access channels: title, count and Edit order, then the rows.
+private struct QuickList: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var adding: Bool
 
     private var shown: [Int] {
         let q = (model.search[.quick] ?? "").trimmingCharacters(in: .whitespaces).lowercased()
@@ -18,50 +51,71 @@ struct QuickView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let cols = geo.size.width > 1000 ? 8 : 5
-            let rows: CGFloat = 2
-            let gridH = rows * (tileHeight + tileGap) - tileGap
-            let room = geo.size.height - 20 - 44 - 14
-            let gridShown = min(gridH, max(room - 300, tileHeight))
-            let cardH = min(room - gridShown, geo.size.width * 9 / 16 + controlsHeight)
-            VStack(alignment: .leading, spacing: 0) {
-                PlayerCard().frame(height: max(cardH, 200))
-                HStack {
-                    SectionTitle(title: "Quick Access channels", count: shown.count)
-                    Spacer()
-                    AppButton(label: model.quickEditing ? "Done" : "Edit order", height: 40) {
-                        withAnimation { model.quickEditing.toggle() }
-                    }
+        let rows = shown
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                SectionTitle(title: "Quick Access", count: rows.count)
+                Spacer(minLength: 4)
+                AppButton(label: model.quickEditing ? "Done" : "Edit order", height: 38) {
+                    withAnimation { model.quickEditing.toggle() }
                 }
-                .frame(height: 44)
-                .padding(.top, 20)
-                if model.settings.channels.isEmpty && !model.quickEditing {
-                    Text("Add channels with the ☆ in the Live tab, or tap Edit order to add your own.")
-                        .font(.system(size: 15)).foregroundStyle(Theme.muted)
-                        .frame(maxWidth: .infinity, minHeight: 120)
-                } else {
+            }
+            .padding(.horizontal, 16)
+            .frame(height: headerHeight)
+            Rectangle().fill(Theme.line).frame(height: 1)
+            if model.settings.channels.isEmpty && !model.quickEditing {
+                Text("Add channels with the ☆ in the Live tab, or tap Edit order to add your own.")
+                    .font(.system(size: 15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: tileGap), count: cols), spacing: tileGap) {
-                            ForEach(shown, id: \.self) { i in
-                                QuickTile(index: i)
+                        LazyVStack(spacing: 0) {
+                            ForEach(rows, id: \.self) { i in
+                                QuickRow(index: i).id(model.settings.channels[i].id)
                             }
-                            if model.quickEditing {
-                                AddTile { adding = true }
-                            }
+                            if model.quickEditing { AddRow { adding = true } }
                         }
-                        .padding(.vertical, 2)
+                        .padding(.vertical, 4)
                     }
                     .scrollIndicators(.hidden)
-                    .padding(.top, 14)
+                    .onChange(of: model.quickPlaying) { _, i in
+                        if let i, model.settings.channels.indices.contains(i) {
+                            withAnimation { proxy.scrollTo(model.settings.channels[i].id) }
+                        }
+                    }
                 }
             }
         }
-        .sheet(isPresented: $adding) { AddStreamSheet() }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.card))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
     }
 }
 
-struct QuickTile: View {
+/// A channel's logo, or its initials on a tinted tile for streams of your own.
+private struct QuickLogo: View {
+    @EnvironmentObject var model: AppModel
+    let channel: Channel
+    var size: CGFloat
+
+    var body: some View {
+        if channel.customURL.isEmpty, let s = model.catalog?.live(channel.streamID) {
+            ChannelLogo(stream: s, size: size)
+        } else {
+            RoundedRectangle(cornerRadius: size * 0.2)
+                .fill(Theme.placeholder(channel.name))
+                .overlay {
+                    Text(initials(channel.name)).font(.system(size: size * 0.32, weight: .bold)).foregroundStyle(Theme.text)
+                }
+                .frame(width: size, height: size)
+        }
+    }
+}
+
+private struct QuickRow: View {
     @EnvironmentObject var model: AppModel
     let index: Int
     @State private var dropTarget = false
@@ -70,36 +124,37 @@ struct QuickTile: View {
         let ch = model.settings.channels[index]
         let playing = model.quickPlaying == index
         let editing = model.quickEditing
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 12).fill(playing ? Theme.accentSoft : Theme.card)
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(dropTarget ? Theme.accent : playing ? Theme.accent : Theme.line, lineWidth: dropTarget ? 2 : 1)
-            HStack(spacing: 8) {
-                // The name only (no number), at most two lines, "…" when it doesn't fit.
-                Text(ch.name).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text).lineLimit(2)
-                    .truncationMode(.tail).minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
-                if playing && !editing {
-                    Image(systemName: "chart.bar.fill").font(.system(size: 11)).foregroundStyle(Theme.accent)
-                }
+        HStack(spacing: 12) {
+            if editing {
+                Image(systemName: "line.3.horizontal").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.disabled)
+                    .frame(width: 22)
             }
-            .padding(.horizontal, 10)
-            .frame(maxHeight: .infinity)
-            .padding(.trailing, editing ? 30 : 0)
+            QuickLogo(channel: ch, size: logoSize)
+            Text(ch.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                .lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 4)
             if editing {
                 Button {
                     withAnimation { _ = model.settings.channels.remove(at: index) }
                 } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
-                        .frame(width: 30, height: 30).background(Circle().fill(Theme.lineStronger))
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text)
+                        .frame(width: 28, height: 28).background(Circle().fill(Theme.lineStronger))
                         .frame(width: touchSize, height: touchSize)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .buttonStyle(PressStyle())
                 .accessibilityLabel("Remove \(ch.name)")
+            } else if playing {
+                Image(systemName: "chart.bar.fill").font(.system(size: 12)).foregroundStyle(Theme.accent)
+                    .symbolEffect(.variableColor.iterative, isActive: model.isPlaying)
             }
         }
-        .frame(height: tileHeight)
-        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .frame(height: rowHeight)
+        .background(playing ? Theme.accentSoft : Color.clear)
+        .overlay(alignment: .leading) { if playing { Rectangle().fill(Theme.accent).frame(width: 3) } }
+        .overlay(alignment: .top) { if dropTarget { Capsule().fill(Theme.accent).frame(height: 3) } }
+        .contentShape(Rectangle())
         .onTapGesture { if !editing { model.playChannel(index) } }
         .contextMenu {
             Button { model.playChannel(index) } label: { Label("Play", systemImage: "play.fill") }
@@ -111,7 +166,7 @@ struct QuickTile: View {
     }
 }
 
-/// In Edit order: drag a tile onto another to move it there.
+/// In Edit order: drag a row onto another to move it there.
 private struct Reorderable: ViewModifier {
     @EnvironmentObject var model: AppModel
     let index: Int
@@ -139,21 +194,69 @@ private struct Reorderable: ViewModifier {
     }
 }
 
-private struct AddTile: View {
+private struct AddRow: View {
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: "plus").font(.system(size: 18, weight: .semibold))
-                Text("Add").font(.system(size: 14, weight: .semibold))
+            HStack(spacing: 8) {
+                Image(systemName: "plus").font(.system(size: 15, weight: .semibold))
+                Text("Add a stream").font(.system(size: 15, weight: .semibold))
             }
             .foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, minHeight: tileHeight)
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [5])))
+            .frame(maxWidth: .infinity, minHeight: rowHeight - 10)
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [5])))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+}
+
+/// Under the player: the channel playing, what's on now (and how far in),
+/// and what's next.
+private struct QuickNowOn: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if let i = model.quickPlaying, model.settings.channels.indices.contains(i) {
+            let ch = model.settings.channels[i]
+            let stream = ch.customURL.isEmpty ? model.catalog?.live(ch.streamID) : nil
+            HStack(alignment: .top, spacing: 16) {
+                QuickLogo(channel: ch, size: 56)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        Text(ch.name).font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                        ResolutionBadge()
+                    }
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        programme(stream)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    @ViewBuilder private func programme(_ stream: LiveStream?) -> some View {
+        let now = nowSecs()
+        let progs = stream.map { model.guide?.programmes($0.epgID) ?? [] } ?? []
+        if let k = progs.firstIndex(where: { $0.start <= now && now < $0.stop }) {
+            let cur = progs[k]
+            HStack(spacing: 12) {
+                Text("\(clock(cur.start)) – \(clock(cur.stop))").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                Text(cur.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+            }
+            ProgressLine(fraction: cur.progress(now)).frame(maxWidth: 420)
+            if k + 1 < progs.count {
+                let next = progs[k + 1]
+                Text("Next  \(clock(next.start))  \(next.title)").font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
+            }
+        } else {
+            Text(stream == nil ? "Your own stream" : "No programme info").font(.system(size: 13)).foregroundStyle(Theme.muted)
+        }
     }
 }
 

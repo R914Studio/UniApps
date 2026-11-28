@@ -102,6 +102,7 @@ final class AppModel: ObservableObject {
         didSet {
             settings.save()
             if settings.channels != oldValue.channels { dataGen += 1 }
+            if settings.picture != oldValue.picture { player.setPicture(settings.picture) }
         }
     }
     @Published var library = Library.load() {
@@ -144,6 +145,8 @@ final class AppModel: ObservableObject {
     @Published var seriesSelected: String?
     @Published var seriesSeason: Int?
     @Published var quickEditing = false
+    /// The Picture panel is open (full screen keeps its controls up meanwhile).
+    @Published var pictureOpen = false
 
     let player = MPVPlayer()
     let downloads = DownloadManager.shared
@@ -160,6 +163,7 @@ final class AppModel: ObservableObject {
 
     init() {
         player.onExit = { [weak self] exit in self?.playerExited(exit) }
+        player.setPicture(settings.picture)
         progressTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.noteProgress(save: false) }
         }

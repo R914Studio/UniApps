@@ -42,9 +42,11 @@ struct Settings: Codable, Equatable {
     var channels: [Channel] = []
     /// Live category ids in the order they were dragged into.
     var liveCategoryOrder: [String] = []
+    /// Picture settings for everything that plays.
+    var picture = Picture()
 
     enum CodingKeys: String, CodingKey {
-        case server, username, password, volume, muted, channels
+        case server, username, password, volume, muted, channels, picture
         case streamFormat = "stream_format"
         case liveCategoryOrder = "live_category_order"
     }
@@ -61,6 +63,7 @@ struct Settings: Codable, Equatable {
         muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
         channels = try c.decodeIfPresent([Channel].self, forKey: .channels) ?? []
         liveCategoryOrder = try c.decodeIfPresent([String].self, forKey: .liveCategoryOrder) ?? []
+        picture = (try? c.decodeIfPresent(Picture.self, forKey: .picture)) ?? Picture()
         if streamFormat != "m3u8" { streamFormat = "ts" }
     }
 
