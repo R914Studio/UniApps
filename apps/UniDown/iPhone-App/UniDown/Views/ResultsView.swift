@@ -156,6 +156,7 @@ struct MediaCard: View {
                     }
                 }
                 .clipped()
+                .contentShape(Rectangle())
 
             VStack(spacing: 8) {
                 HStack(spacing: 6) {
@@ -260,6 +261,9 @@ struct ThumbnailView: View {
             }
         }
         .accessibilityHidden(true)
+        // A filled picture spills past its square (clipped only visually); without
+        // this, a tall one covers the Save button of the card above it.
+        .allowsHitTesting(false)
     }
 }
 
