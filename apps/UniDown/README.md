@@ -12,9 +12,10 @@ Each version of the app lives in its own folder:
 | [`Web-App/`](Web-App/README.md) | Web version: Python server + web page | Windows, macOS, Linux (open it in any browser) |
 | [`iPad-App/`](iPad-App/README.md) | Native iPad app (Swift) | iPad, without the PC |
 | [`iPhone-App/`](iPhone-App/README.md) | Native iPhone app (Swift, portrait only) | iPhone, without the PC |
+| [`Android-Tablet-App/`](Android-Tablet-App/README.md) | Native Android tablet app (Kotlin, Jetpack Compose) | Android tablets (Android 8 and later, 64-bit), without the PC |
 | [`Windows-App/`](Windows-App/README.md) | Native Windows app (Rust) | Windows, without a server or browser |
 
-The iPad and iPhone apps use the same extraction code as the web version (`Web-App/app/extractors.py` and `Web-App/app/web_media.py`), copied in at build time.
+The iPad, iPhone and Android tablet apps use the same extraction code as the web version (`Web-App/app/extractors.py` and `Web-App/app/web_media.py`), copied in at build time.
 
 ## Start the web version
 
