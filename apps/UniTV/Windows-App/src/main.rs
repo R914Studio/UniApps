@@ -497,6 +497,30 @@ impl App {
         self.series_info.poll();
     }
 
+    /// A new IPTV account: what plays, the picks, filters and searches of the
+    /// old one go (the lists, guide and details are replaced by the caller).
+    fn forget_account(&mut self) {
+        self.stop();
+        self.player_view = false;
+        self.live.selected = None;
+        self.live.filter = Filter::All;
+        self.live.guide = false;
+        self.live.catchup = false;
+        self.live.list = Default::default();
+        for vod in [&mut self.movies, &mut self.series] {
+            vod.filter = Filter::All;
+            vod.selected = None;
+            vod.season = None;
+            vod.banner = 0;
+            vod.list = Default::default();
+            vod.banner_list = Default::default();
+            vod.scroll_top = true;
+        }
+        self.search = Default::default();
+        self.search_open = false;
+        self.data_gen += 1;
+    }
+
     fn open_settings(&mut self) {
         self.settings = Some(SettingsDraft {
             server: self.cfg.server.clone(),
@@ -1055,7 +1079,7 @@ impl App {
                             self.open_settings();
                         }
                         let can_reload = self.fetch_rx.is_none() && self.cfg.has_credentials();
-                        let reload = theme::button(ui, Kind::Outline, Some(Icon::Reload), "Reload", None, 44.0, can_reload)
+                        let reload = theme::button(ui, Kind::Outline, Some(Icon::Reload), "", None, 44.0, can_reload)
                             .on_hover_text("Fetch the channel, movie and series lists and the TV guide again");
                         if reload.clicked() {
                             self.start_fetch(ctx, true);
@@ -1361,6 +1385,9 @@ impl App {
             self.cfg.timeshift_minutes = d.timeshift_minutes;
             self.save_config();
             if account_changed || self.catalog.is_none() {
+                if account_changed {
+                    self.forget_account();
+                }
                 self.creds = self.cfg.creds();
                 (self.vod_info, self.series_info) = info_loaders(ctx, &self.creds);
                 self.catalog = None;

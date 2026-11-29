@@ -243,23 +243,65 @@ class AppModel(private val context: Context) {
         }
     }
 
+    /** The load in progress (a newer one replaces it). */
+    private var loadJob: Job? = null
+    /** Bumped when the IPTV account changes: answers for an older account are dropped. */
+    private var accountGen = 0
+
     fun reload(force: Boolean) {
-        if (loading || !settings.hasCredentials) return
+        if (!settings.hasCredentials) return
+        loadJob?.cancel()
         loading = true
         status = if (force) "Reloading lists…" else "Connecting…"
         val creds = this.creds
-        scope.launch {
+        val gen = accountGen
+        loadJob = scope.launch {
             try {
                 val cat = withContext(Dispatchers.Default) { fetchCatalog(creds, force) }
+                if (gen != accountGen) return@launch
                 catalog = cat
                 status = cat.summary
                 dataGen++
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (gen != accountGen) return@launch
                 status = e.message ?: "Could not connect."
             }
             loading = false
-            runCatching { withContext(Dispatchers.Default) { fetchGuide(creds, force) } }.getOrNull()?.let { guide = it }
+            runCatching { withContext(Dispatchers.Default) { fetchGuide(creds, force) } }.getOrNull()?.let { if (gen == accountGen) guide = it }
         }
+    }
+
+    /**
+     * A new IPTV account: everything from the old one goes (what plays, the
+     * lists, the guide, details, picks, filters and searches), then its lists load.
+     */
+    fun switchAccount() {
+        accountGen++
+        loadJob?.cancel()
+        stop()
+        catalog = null
+        guide = null
+        vodInfo.clear()
+        seriesInfo.clear()
+        infoLoading.clear()
+        liveSelected = null
+        liveFilter = Filter.All
+        liveGuide = false
+        liveCatchup = false
+        movieFilter = Filter.All
+        movieSelected = null
+        seriesFilter = Filter.All
+        seriesSelected = null
+        seriesSeason = null
+        search.clear()
+        searchOpen = false
+        playerPage = false
+        listCache.clear()
+        dataGen++
+        loading = false
+        reload(force = true)
     }
 
     /** Movie details (plot, backdrop…), loading them if needed. */
@@ -267,8 +309,9 @@ class AppModel(private val context: Context) {
         vodInfo[id]?.let { return it }
         if (!infoLoading.add("m$id")) return null
         val creds = this.creds
+        val gen = accountGen
         scope.launch {
-            runCatching { fetchVodInfo(creds, id) }.getOrNull()?.let { vodInfo[id] = it }
+            runCatching { fetchVodInfo(creds, id) }.getOrNull()?.let { if (gen == accountGen) vodInfo[id] = it }
             infoLoading.remove("m$id")
         }
         return null
@@ -279,8 +322,9 @@ class AppModel(private val context: Context) {
         seriesInfo[id]?.let { return it }
         if (!infoLoading.add("s$id")) return null
         val creds = this.creds
+        val gen = accountGen
         scope.launch {
-            runCatching { fetchSeriesInfo(creds, id) }.getOrNull()?.let { seriesInfo[id] = it }
+            runCatching { fetchSeriesInfo(creds, id) }.getOrNull()?.let { if (gen == accountGen) seriesInfo[id] = it }
             infoLoading.remove("s$id")
         }
         return null

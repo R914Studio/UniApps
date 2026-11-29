@@ -284,7 +284,7 @@ fun SeasonsAndEpisodes(series: Series) {
         ) { shownSeason ->
             val eps = info.seasons.firstOrNull { it.first == shownSeason }?.second ?: emptyList()
             LazyRow(horizontalArrangement = Arrangement.spacedBy(if (PHONE_LAYOUT) 12.dp else 16.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
-                items(eps, key = { it.id }) { ep -> EpisodeCard(series, ep, ep.id == target?.first?.id) }
+                items(eps.size, key = { it }) { k -> EpisodeCard(series, eps[k], eps[k].id == target?.first?.id) }
             }
         }
     }

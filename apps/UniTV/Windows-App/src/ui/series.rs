@@ -213,6 +213,10 @@ impl App {
 
         match todo {
             Some(Do::Select(id)) => {
+                // Picked from the search results: close the search so the banner shows it.
+                if searching {
+                    self.close_search();
+                }
                 // The banner turns to the picked series (it goes first).
                 if self.series.selected.as_ref() != Some(&id) {
                     self.series.season = None;

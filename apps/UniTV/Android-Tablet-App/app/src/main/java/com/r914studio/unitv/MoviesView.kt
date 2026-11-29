@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -93,10 +94,15 @@ fun MoviesView() {
                     }
                 }
             } else {
-                items(items, key = { "m" + cat.movies[it].id }) { i ->
+                items(items, key = { "m$it" }) { i ->
                     MoviePoster(cat.movies[i]) {
+                        // Picked from the search results: close the search so the banner shows it.
+                        if (searching) model.closeSearch()
                         model.movieSelected = cat.movies[i].id
-                        scope.launch { grid.animateScrollToItem(0) }
+                        scope.launch {
+                            delay(60)
+                            grid.animateScrollToItem(0)
+                        }
                     }
                 }
             }

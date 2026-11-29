@@ -176,7 +176,7 @@ private fun ChannelList(modifier: Modifier) {
                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(Theme.card).border(1.dp, Theme.line, RoundedCornerShape(14.dp)),
             ) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
-                    items(items, key = { cat.live[it].id }) { i -> ChannelRow(cat.live[i]) }
+                    items(items, key = { it }) { i -> ChannelRow(cat.live[i]) }
                 }
             }
         }
@@ -328,7 +328,7 @@ private fun Schedule(stream: LiveStream, catchup: Boolean, played: () -> Unit = 
         return
     }
     LazyColumn {
-        itemsIndexed(shown, key = { _, p -> p.start }) { k, p ->
+        itemsIndexed(shown, key = { k, _ -> k }) { k, p ->
             val onNow = p.start <= now && now < p.stop
             Column {
                 Row(
@@ -398,7 +398,7 @@ private fun GuideView() {
                 Ruler(t0, now, visible.dp, offset)
                 if (cat != null) {
                     LazyColumn {
-                        items(items, key = { cat.live[it].id }) { i -> GuideRow(cat.live[i], t0, now, visible.dp, offset) }
+                        items(items, key = { it }) { i -> GuideRow(cat.live[i], t0, now, visible.dp, offset) }
                     }
                 }
             }

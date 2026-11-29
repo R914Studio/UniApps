@@ -42,8 +42,10 @@ struct MoviesView: View {
                         LazyVGrid(columns: posterColumns, spacing: 16) {
                             ForEach(items, id: \.self) { i in
                                 MoviePoster(movie: model.catalog!.movies[i]) {
+                                    // Picked from the search results: close the search so the banner shows it.
+                                    if searching { model.closeSearch() }
                                     model.movieSelected = model.catalog!.movies[i].id
-                                    withAnimation { proxy.scrollTo("top", anchor: .top) }
+                                    DispatchQueue.main.async { withAnimation { proxy.scrollTo("top", anchor: .top) } }
                                 }
                             }
                         }

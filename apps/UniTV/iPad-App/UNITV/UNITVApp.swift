@@ -112,9 +112,10 @@ struct HeaderView: View {
                     HeaderStatus().frame(maxWidth: 260, alignment: .trailing)
                     if model.loading { ProgressView() }
                     SearchButton()
-                    AppButton(icon: "arrow.clockwise", label: wide ? "Reload" : "", enabled: !model.loading && model.settings.hasCredentials) {
+                    AppButton(icon: "arrow.clockwise", enabled: !model.loading && model.settings.hasCredentials) {
                         model.reload(force: true)
                     }
+                    .accessibilityLabel("Reload")
                     AppButton(icon: "slider.horizontal.3") { model.showSettings = true }
                         .accessibilityLabel("Settings")
                 }

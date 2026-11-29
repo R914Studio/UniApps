@@ -142,7 +142,7 @@ private fun HeaderView(wide: Boolean) {
             HeaderStatus(Modifier.widthIn(max = 260.dp))
             if (model.loading) CircularProgressIndicator(color = Theme.accent, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
             SearchButton()
-            AppButton(icon = Icons.Filled.Refresh, label = if (wide) "Reload" else "", enabled = !model.loading && model.settings.hasCredentials, description = "Reload") {
+            AppButton(icon = Icons.Filled.Refresh, enabled = !model.loading && model.settings.hasCredentials, description = "Reload") {
                 model.reload(force = true)
             }
             AppButton(icon = Icons.Filled.Tune, description = "Settings") { model.showSettings = true }

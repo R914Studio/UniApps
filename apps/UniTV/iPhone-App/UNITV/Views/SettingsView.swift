@@ -44,7 +44,8 @@ struct SettingsView: View {
                         model.settings.username = username.trimmingCharacters(in: .whitespaces)
                         model.settings.password = password.trimmingCharacters(in: .whitespaces)
                         model.settings.streamFormat = format
-                        if changed || model.catalog == nil { model.reload(force: changed) }
+                        // A new account replaces everything from the old one.
+                        if changed { model.switchAccount() } else if model.catalog == nil { model.reload(force: false) }
                         dismiss()
                     }
                     .disabled(server.trimmingCharacters(in: .whitespaces).isEmpty || username.trimmingCharacters(in: .whitespaces).isEmpty)

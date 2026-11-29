@@ -83,7 +83,8 @@ fun SettingsDialog(onDismiss: () -> Unit) {
             val s = model.settings
             val changed = server != s.server || username != s.username || password != s.password
             model.settings = s.copy(server = server.trim(), username = username.trim(), password = password.trim(), streamFormat = format)
-            if (changed || model.catalog == null) model.reload(force = changed)
+            // A new account replaces everything from the old one.
+            if (changed) model.switchAccount() else if (model.catalog == null) model.reload(force = false)
             onDismiss()
         },
     ) {

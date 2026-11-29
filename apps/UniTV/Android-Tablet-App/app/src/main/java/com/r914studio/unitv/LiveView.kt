@@ -180,7 +180,10 @@ private fun CategoriesCard(modifier: Modifier) {
                     !searching && model.liveFilter == Filter.Favourites,
                 )
             }
-            itemsIndexed(cats, key = { _, c -> c.id }) { i, c ->
+            // Keys stay with the category while it is dragged (a repeated id gets "#2"...).
+            val seen = HashMap<String, Int>()
+            val catKeys = cats.map { c -> val n = (seen[c.id] ?: 0) + 1; seen[c.id] = n; "${c.id}#$n" }
+            itemsIndexed(cats, key = { i, _ -> catKeys[i] }) { i, c ->
                 val on = !searching && model.liveFilter == Filter.Category(c.id)
                 CategoryRow(Filter.Category(c.id), c.name, c.count, null, on, Modifier.reorderItem(reorder, i + 2), reorder, i + 2)
             }
@@ -307,7 +310,7 @@ private fun ChannelList(modifier: Modifier, narrow: Boolean = false) {
                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(Theme.card).border(1.dp, Theme.line, RoundedCornerShape(14.dp)),
             ) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
-                    items(items, key = { cat.live[it].id }) { i -> ChannelRow(cat.live[i]) }
+                    items(items, key = { it }) { i -> ChannelRow(cat.live[i]) }
                 }
             }
         }
@@ -437,7 +440,7 @@ private fun Schedule(stream: LiveStream, catchup: Boolean) {
         return
     }
     LazyColumn {
-        itemsIndexed(shown, key = { _, p -> p.start }) { k, p ->
+        itemsIndexed(shown, key = { k, _ -> k }) { k, p ->
             val onNow = p.start <= now && now < p.stop
             Column {
                 Row(
@@ -505,7 +508,7 @@ private fun GuideView() {
                 Ruler(t0, now, visible.dp, offset)
                 if (cat != null) {
                     LazyColumn {
-                        items(items, key = { cat.live[it].id }) { i -> GuideRow(cat.live[i], t0, now, visible.dp, offset) }
+                        items(items, key = { it }) { i -> GuideRow(cat.live[i], t0, now, visible.dp, offset) }
                     }
                 }
             }

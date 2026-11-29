@@ -51,8 +51,10 @@ struct SeriesView: View {
                             ForEach(items, id: \.self) { i in
                                 let s = model.catalog!.series[i]
                                 SeriesPoster(series: s, selected: s.id == shown?.id) {
+                                    // Picked from the search results: close the search so the banner shows it.
+                                    if searching { model.closeSearch() }
                                     model.seriesSelected = s.id
-                                    withAnimation { proxy.scrollTo("top", anchor: .top) }
+                                    DispatchQueue.main.async { withAnimation { proxy.scrollTo("top", anchor: .top) } }
                                 }
                             }
                         }

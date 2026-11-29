@@ -199,25 +199,63 @@ final class AppModel: ObservableObject {
 
     // MARK: Data
 
+    /// The load in progress (a newer one replaces it).
+    private var loadTask: Task<Void, Never>?
+    /// Bumped when the IPTV account changes: answers for an older account are dropped.
+    private var accountGen = 0
+
     func reload(force: Bool) {
-        guard !loading, settings.hasCredentials else { return }
+        guard settings.hasCredentials else { return }
+        loadTask?.cancel()
         loading = true
         status = force ? "Reloading lists…" : "Connecting…"
         let creds = self.creds
-        Task {
+        let gen = accountGen
+        loadTask = Task {
             do {
                 let cat = try await Task.detached(priority: .userInitiated) { try await fetchCatalog(creds, force: force) }.value
+                guard gen == accountGen, !Task.isCancelled else { return }
                 catalog = cat
                 status = cat.summary
                 dataGen += 1
             } catch {
+                guard gen == accountGen, !Task.isCancelled else { return }
                 status = error.localizedDescription
             }
             loading = false
-            if let g = try? await fetchGuide(creds, force: force) {
+            if let g = try? await fetchGuide(creds, force: force), gen == accountGen {
                 guide = g
             }
         }
+    }
+
+    /// A new IPTV account: everything from the old one goes (what plays, the
+    /// lists, the guide, details, picks, filters and searches), then its lists load.
+    func switchAccount() {
+        accountGen += 1
+        loadTask?.cancel()
+        stop()
+        catalog = nil
+        guide = nil
+        vodInfo = [:]
+        seriesInfo = [:]
+        infoLoading = []
+        liveSelected = nil
+        liveFilter = .all
+        liveGuide = false
+        liveCatchup = false
+        movieFilter = .all
+        movieSelected = nil
+        seriesFilter = .all
+        seriesSelected = nil
+        seriesSeason = nil
+        search = [:]
+        searchOpen = false
+        playerPage = false
+        listCache = [:]
+        dataGen += 1
+        loading = false
+        reload(force: true)
     }
 
     /// Movie details (plot, backdrop…), loading them if needed.
@@ -226,8 +264,9 @@ final class AppModel: ObservableObject {
         guard !demo, !infoLoading.contains("m" + id) else { return nil }
         infoLoading.insert("m" + id)
         let creds = self.creds
+        let gen = accountGen
         Task {
-            if let info = try? await fetchVodInfo(creds, id: id) { vodInfo[id] = info }
+            if let info = try? await fetchVodInfo(creds, id: id), gen == accountGen { vodInfo[id] = info }
             infoLoading.remove("m" + id)
         }
         return nil
@@ -239,8 +278,9 @@ final class AppModel: ObservableObject {
         guard !demo, !infoLoading.contains("s" + id) else { return nil }
         infoLoading.insert("s" + id)
         let creds = self.creds
+        let gen = accountGen
         Task {
-            if let info = try? await fetchSeriesInfo(creds, id: id) { seriesInfo[id] = info }
+            if let info = try? await fetchSeriesInfo(creds, id: id), gen == accountGen { seriesInfo[id] = info }
             infoLoading.remove("s" + id)
         }
         return nil

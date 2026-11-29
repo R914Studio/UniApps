@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -108,12 +109,17 @@ fun SeriesView() {
                     }
                 }
             } else {
-                items(items, key = { "s" + cat.series[it].id }) { i ->
+                items(items, key = { "s$it" }) { i ->
                     val s = cat.series[i]
                     SeriesPoster(s, s.id == shown?.id) {
-                        // The banner turns to the picked series (it goes first).
+                        // The banner turns to the picked series (it goes first). Picked from
+                        // the search results: close the search so the banner shows it.
+                        if (searching) model.closeSearch()
                         model.seriesSelected = s.id
-                        scope.launch { grid.animateScrollToItem(0) }
+                        scope.launch {
+                            delay(60)
+                            grid.animateScrollToItem(0)
+                        }
                     }
                 }
             }
