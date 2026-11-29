@@ -7,15 +7,16 @@ and each version of an app (Windows, web, iPad, iPhone) in its own folder inside
 
 | App | What it does | Tech | Status | Folder |
 |---|---|---|---|---|
-| **UniTV** | IPTV player (Xtream, EPG, movies) for Windows and iPad | Rust, Swift (iPad) | In development | `apps/UniTV` |
-| **UniDown** | Download videos and images from public links and social media | Python (FastAPI), Swift (iPad, iPhone) | In development | `apps/UniDown` |
+| **UniTV** | IPTV player (Xtream, EPG, movies) for Windows, iPad, iPhone and Android | Rust, Swift, Kotlin | In development | `apps/UniTV` |
+| **UniDown** | Download videos and images from public links and social media | Python (FastAPI), Swift (iPad, iPhone), Kotlin (Android) | In development | `apps/UniDown` |
 | **UniView** | Fast, fully offline image viewer | Rust | Early development | `apps/UniView` |
 | **UniErase** | _To be described_ | — | Planned | `apps/UniErase` |
 | **UniSafe** | Encrypted protected folder: two hidden safes, a wipe password, a virtual drive | Rust (Windows) | In development | `apps/UniSafe` |
-| **UniAcademy** | Sports academy registration: academies, staff roles, players, teams, schedule, attendance | Convex, React (web), Tauri (Windows) | Early development | `apps/UniAcademy` |
 
 Status values: **Planned** → **Early development** → **In development** → **Released**.
 When an app changes status, update this table. Don't move its folder.
+
+UniAcademy has moved out of UniApps: it is now **NeoSquad**, its own project in `D:/Projects/NeoSquad`.
 
 ## Downloads
 
