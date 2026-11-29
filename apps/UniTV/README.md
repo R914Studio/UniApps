@@ -10,6 +10,9 @@ Each version of the app lives in its own folder:
 |---|---|---|
 | [`Windows-App/`](Windows-App/) | Native Windows app (Rust, egui) | Windows |
 | [`iPad-App/`](iPad-App/) | Native iPad app (Swift, SwiftUI) | iPad |
+| [`iPhone-App/`](iPhone-App/) | Native iPhone app (Swift, SwiftUI), laid out upright | iPhone |
+| [`Android-Tablet-App/`](Android-Tablet-App/) | Native Android tablet app (Kotlin, Jetpack Compose) | Android tablets (Android 8 and later) |
+| [`Android-Phone-App/`](Android-Phone-App/) | Native Android phone app (Kotlin, Jetpack Compose), laid out upright | Android phones (Android 8 and later) |
 
 ## Windows app
 
@@ -46,7 +49,37 @@ The Xcode project is described in `iPad-App/project.yml` (XcodeGen) and built on
 
 `iPad-App/Swift-Playgrounds-Test/` holds the first connection test made with Swift Playgrounds.
 
+## iPhone app
+
+The iPad app laid out for a phone held upright: the tabs along the bottom, the search under the logo, the player across the top of Quick Access with the channels under it, the Live preview over the channel list (its schedule in a sheet), three posters a row in Movies and Series, and each series on its own page. Full screen turns sideways and has all the controls; upright, the phone's own buttons set the volume.
+
+The Xcode project is described in `iPhone-App/project.yml` and built on a cloud Mac by `.github/workflows/unitv-iphone.yml`, which runs the tests, takes portrait screenshots on an iPhone simulator and packages an unsigned `UNITV.ipa`. Its bundle id is `com.r914studio.unitv.iphone`. Downloaded IPAs go in `iPhone-App/iPhone-Install/` (not in git).
+
+## Android app
+
+The iPad app's twin for Android tablets: the same tabs, layout and behaviour, in Kotlin with Jetpack Compose, playing video with mpv (`dev.jdtech.mpv:libmpv`). Its settings and library use the same files and keys as the iPad and Windows apps.
+
+```
+cd Android-Tablet-App
+gradlew assembleRelease
+```
+
+It needs JDK 17 or 21 and the Android SDK (platform 35); `local.properties` says where the SDK is. The APK is `app/build/outputs/apk/release/app-release.apk`, signed with the debug key so it installs by sideloading; copies go in `Android-Tablet-App/Android-Install/` (not in git). `gradlew testDebugUnitTest` runs the same data tests as the iPad app.
+
+Picture settings differ from the other apps only where the hardware does: no AI upscaling (Apple's MetalFX on the iPad, NVIDIA RTX on Windows), no RTX HDR, and no deinterlacing (the Android build of mpv comes without FFmpeg's filters). Deband, sharper scaling, smooth motion, sharpness and the colour sliders run on the tablet's graphics chip, as on Windows.
+
 ## Other folders
 
 - `docs/`: how the iPad app is built and tested
 - `ref/`: reference screenshots of the screen designs
+
+## Android phone app
+
+The Android tablet app laid out for a phone held upright, the same way as the iPhone app. Its id is `com.r914studio.unitv.phone`, so it can sit beside the tablet version.
+
+```
+cd Android-Phone-App
+gradlew assembleRelease
+```
+
+Copies of the APK go in `Android-Phone-App/Android-Install/` (not in git).
