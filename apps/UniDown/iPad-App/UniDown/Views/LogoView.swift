@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The UNIDOWN wordmark, drawn from the same geometry as the web logo SVG
+/// The UniDown wordmark, drawn from the same geometry as the web logo SVG
 /// (viewBox -4 0 532 120): "UNID", an "O" that is a download button, "WN".
 /// Colours: "UNI" and the "O" in gold, the other letters in ivory (UniApps family rule).
 struct LogoView: View {

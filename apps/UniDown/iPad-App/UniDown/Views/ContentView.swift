@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The single UNIDOWN screen: logo, link box, status, results (mirrors Web-App/static/index.html).
+/// The single UniDown screen: logo, link box, status, results (mirrors Web-App/static/index.html).
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
 
@@ -14,7 +14,7 @@ struct ContentView: View {
                             LogoView()
                                 .frame(width: min(340, geo.size.width * 0.72))
                                 .padding(.bottom, 14)
-                                .accessibilityLabel("UNIDOWN")
+                                .accessibilityLabel("UniDown")
 
                             SearchBar()
 
@@ -44,7 +44,7 @@ struct ContentView: View {
 
                         Spacer(minLength: 0)
 
-                        Text("UNIDOWN · For personal use. Only download content you have the right to save.")
+                        Text("UniDown · For personal use. Only download content you have the right to save.")
                             .font(Theme.inter(12))
                             .foregroundStyle(Theme.faint)
                             .multilineTextAlignment(.center)

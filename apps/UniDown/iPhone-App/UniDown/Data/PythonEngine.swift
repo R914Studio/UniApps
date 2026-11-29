@@ -75,7 +75,7 @@ private let evaluateJavaScript: unidown_js_evaluator = { codePointer in
     return strdup(output)
 }
 
-/// The real engine: UNIDOWN's Python extractors running inside the app.
+/// The real engine: UniDown's Python extractors running inside the app.
 final class PythonEngine: MediaEngine {
     static let shared = PythonEngine()
 
@@ -184,7 +184,7 @@ final class PythonEngine: MediaEngine {
             throw EngineError(status.error.isEmpty ? "Download failed" : status.error)
         }
 
-        let final = workdir.appendingPathComponent(status.name.isEmpty ? "UNIDOWN_media" : status.name)
+        let final = workdir.appendingPathComponent(status.name.isEmpty ? "UniDown_media" : status.name)
         let files = status.files.map { URL(fileURLWithPath: $0.path) }
         if status.files.count > 1,
            let video = status.files.first(where: { $0.role == "video" }),

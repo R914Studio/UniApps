@@ -39,7 +39,7 @@ targets:
     info:
       path: UniDown/Info.plist
       properties:
-        CFBundleDisplayName: UNIDOWN
+        CFBundleDisplayName: UniDown
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
@@ -59,7 +59,7 @@ targets:
           - Inter-SemiBold.ttf
           - Inter-Bold.ttf
           - SpaceGrotesk-Bold.ttf
-        NSPhotoLibraryAddUsageDescription: UNIDOWN saves the images and videos you download to your photo library.
+        NSPhotoLibraryAddUsageDescription: UniDown saves the images and videos you download to your photo library.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UIFileSharingEnabled: true
@@ -68,7 +68,7 @@ targets:
           - CFBundleURLName: com.r914studio.unidown.iphone
             CFBundleURLSchemes: [unidown]
     postBuildScripts:
-      - name: Install Python runtime and UNIDOWN engine
+      - name: Install Python runtime and UniDown engine
         script: |
           set -e
           bash "$PROJECT_DIR/scripts/install_python.sh"

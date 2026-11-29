@@ -213,7 +213,7 @@ def _filename(result: Result, index: int, ext: str) -> str:
 
     safe_id = re.sub(r"[^A-Za-z0-9_-]", "", result.id)[:40] or "media"
     suffix = f"_{index + 1}" if len(result.media) > 1 else ""
-    return f"UNIDOWN_{result.platform}_{safe_id}{suffix}.{ext}"
+    return f"UniDown_{result.platform}_{safe_id}{suffix}.{ext}"
 
 
 # --------------------------------------------------------------------------- #

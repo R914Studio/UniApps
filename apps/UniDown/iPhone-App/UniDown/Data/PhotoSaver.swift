@@ -7,7 +7,7 @@ enum PhotoSaver {
     static func save(_ files: [DownloadedFile]) async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
-            throw EngineError("Photos access is off. Allow it in Settings › UNIDOWN › Photos.")
+            throw EngineError("Photos access is off. Allow it in Settings › UniDown › Photos.")
         }
         try await PHPhotoLibrary.shared().performChanges {
             for file in files {

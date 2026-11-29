@@ -164,7 +164,7 @@ char *unidown_python_call(const char *function, const char *argument) {
     char *result = NULL;
     PyObject *module = PyImport_ImportModule("unidown_bridge");
     if (!module) {
-        result = error_json("Couldn't load the UNIDOWN engine");
+        result = error_json("Couldn't load the UniDown engine");
     } else {
         PyObject *fn = PyObject_GetAttrString(module, function);
         if (!fn) {
