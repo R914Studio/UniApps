@@ -115,10 +115,17 @@ private struct QuickRow: View {
         let playing = model.quickPlaying == index
         let editing = model.quickEditing
         HStack(spacing: 12) {
-            if editing {
-                Image(systemName: "line.3.horizontal").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.disabled)
-                    .frame(width: 22)
-            }
+            // The grip: drag it to move the channel (any time, as in the Live
+            // tab's categories).
+            Image(systemName: "line.3.horizontal").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.disabled)
+                .frame(width: 30, height: rowHeight)
+                .contentShape(Rectangle())
+                .draggable(String(index)) {
+                    Text(ch.name).font(.system(size: 15, weight: .semibold)).padding(.horizontal, 16).padding(.vertical, 12)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.raised))
+                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.accent, lineWidth: 1.5))
+                }
+                .accessibilityLabel("Drag to move \(ch.name)")
             QuickLogo(channel: ch, size: logoSize)
             Text(ch.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
                 .lineLimit(1).truncationMode(.tail)
@@ -138,7 +145,7 @@ private struct QuickRow: View {
                     .symbolEffect(.variableColor.iterative, isActive: model.isPlaying)
             }
         }
-        .padding(.leading, 14)
+        .padding(.leading, 4)
         .padding(.trailing, 8)
         .frame(height: rowHeight)
         .background(playing ? Theme.accentSoft : Color.clear)
@@ -156,7 +163,8 @@ private struct QuickRow: View {
     }
 }
 
-/// In Edit order: drag a row onto another to move it there.
+/// Drop a dragged channel (by its grip, or the whole row in Edit order) on
+/// a row to move it there.
 private struct Reorderable: ViewModifier {
     @EnvironmentObject var model: AppModel
     let index: Int
@@ -164,23 +172,24 @@ private struct Reorderable: ViewModifier {
     @Binding var target: Bool
 
     func body(content: Content) -> some View {
-        if enabled {
-            content
-                .draggable(String(index)) {
+        Group {
+            if enabled {
+                content.draggable(String(index)) {
                     Text(model.settings.channels[index].name).font(.system(size: 14, weight: .bold)).padding(14)
                         .background(RoundedRectangle(cornerRadius: 12).fill(Theme.raised))
                 }
-                .dropDestination(for: String.self) { items, _ in
+            } else {
+                content
+            }
+        }
+        .dropDestination(for: String.self) { items, _ in
                     guard let from = items.first.flatMap(Int.init), from != index, model.settings.channels.indices.contains(from) else { return false }
                     withAnimation(.spring(duration: 0.3)) {
                         let ch = model.settings.channels.remove(at: from)
                         model.settings.channels.insert(ch, at: index)
                     }
-                    return true
-                } isTargeted: { target = $0 }
-        } else {
-            content
-        }
+            return true
+        } isTargeted: { target = $0 }
     }
 }
 

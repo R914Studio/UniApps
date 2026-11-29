@@ -100,7 +100,8 @@ struct AppScreen: View {
     }
 }
 
-/// Logo, what's playing, Reload and Settings; the search under them.
+/// Logo, what's playing, search, Reload and Settings. The search button
+/// opens the search bar under them, with the keyboard up.
 struct HeaderView: View {
     @EnvironmentObject var model: AppModel
 
@@ -111,6 +112,7 @@ struct HeaderView: View {
                     .onTapGesture { model.tab = .quick }
                 HeaderStatus().frame(maxWidth: .infinity, alignment: .leading)
                 if model.loading { ProgressView() }
+                SearchButton()
                 AppButton(kind: .ghost, icon: "arrow.clockwise", enabled: !model.loading && model.settings.hasCredentials) {
                     model.reload(force: true)
                 }
@@ -118,7 +120,9 @@ struct HeaderView: View {
                 AppButton(kind: .ghost, icon: "slider.horizontal.3") { model.showSettings = true }
                     .accessibilityLabel("Settings")
             }
-            SearchField()
+            if model.searchOpen {
+                SearchBar().transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
         .padding(.horizontal, pagePadding)
         .padding(.top, 4)
@@ -167,46 +171,6 @@ struct TabBar: View {
 extension Tab {
     /// The label under the tab bar's icon.
     var shortLabel: String { self == .quick ? "Quick" : label }
-}
-
-struct SearchField: View {
-    @EnvironmentObject var model: AppModel
-
-    private var hint: String {
-        guard let c = model.catalog else { return "Search" }
-        switch model.tab {
-        case .quick: return "Search quick access"
-        case .live: return "Search \(group(c.live.count)) channels"
-        case .movies: return "Search \(group(c.movies.count)) movies"
-        case .series: return "Search \(group(c.series.count)) series"
-        case .downloads: return "Search downloads"
-        }
-    }
-
-    var body: some View {
-        let text = Binding(get: { model.search[model.tab] ?? "" }, set: {
-            model.search[model.tab] = $0
-            model.playerPage = false
-        })
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-            TextField(hint, text: text)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .foregroundStyle(Theme.text)
-            if !text.wrappedValue.isEmpty {
-                Button { text.wrappedValue = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted).frame(width: 36, height: 36)
-                }
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 42)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.lineStrong))
-    }
 }
 
 /// "Playing <name>" (tap to see it), or the connection status.

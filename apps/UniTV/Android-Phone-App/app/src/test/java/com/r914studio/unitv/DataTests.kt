@@ -132,3 +132,47 @@ class DataTests {
         assertNull(resolutionLabel(0, 0))
     }
 }
+
+class BannerTests {
+    private val now = 2_000_000_000L
+
+    @org.junit.Test
+    fun pickedFirstAndNewestFillIn() {
+        // 0..7 long ago, 8 and 9 this week.
+        val times = (0 until 10).map { now - 400 * 86400L + it * 86400L }.toMutableList()
+        times[8] = now - 3600
+        times[9] = now - 7200
+        val items = bannerIndexes(null, times, now)
+        org.junit.Assert.assertEquals(5, items.size)
+        org.junit.Assert.assertEquals(listOf(8, 9), items.take(2))
+        val picked = bannerIndexes(2, times, now)
+        org.junit.Assert.assertEquals(2, picked[0])
+        org.junit.Assert.assertEquals(1, picked.count { it == 2 })
+    }
+
+    @org.junit.Test
+    fun manyNewShowsTen() {
+        val times = (0 until 30).map { now - it * 60L }
+        org.junit.Assert.assertEquals((0 until 10).toList(), bannerIndexes(null, times, now))
+    }
+
+    @org.junit.Test
+    fun empty() {
+        org.junit.Assert.assertTrue(bannerIndexes(null, emptyList(), now).isEmpty())
+    }
+}
+
+class ContinueSeriesTests {
+    private fun prog(pos: Double, at: Long) = WatchProgress(pos, 2400.0, at, "Show · S1 E1")
+
+    @org.junit.Test
+    fun unfinishedNewestFirst() {
+        var lib = Library(
+            progress = mapOf(episodeKey("1") to prog(600.0, 10), episodeKey("2") to prog(900.0, 20), episodeKey("3") to prog(2400.0, 30)),
+            lastEpisode = mapOf("a" to "1", "b" to "2", "c" to "3"),
+        )
+        org.junit.Assert.assertEquals(listOf("b", "a"), lib.continueSeries().map { it.first })
+        lib = lib.copy(lastEpisode = lib.lastEpisode - "b")
+        org.junit.Assert.assertEquals(listOf("a"), lib.continueSeries().map { it.first })
+    }
+}

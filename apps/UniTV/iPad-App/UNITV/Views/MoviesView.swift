@@ -1,7 +1,8 @@
 import SwiftUI
 
-// The Movies tab: a hero for the picked (or newest) movie, Continue
-// watching, then all movies as posters with category chips and sorting.
+// The Movies tab: a sliding banner with the picked movie and those new this
+// week, Continue watching, then all movies as posters with category chips
+// and sorting.
 // Port of the Windows app's ui/movies.rs.
 
 /// Shown as "New this week" when added this recently.
@@ -17,8 +18,9 @@ struct MoviesView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    if !searching, let hero = heroMovie {
-                        MovieHero(movie: hero).id("top")
+                    if !searching {
+                        // The picked movie and those new this week; swipe to see the next.
+                        MovieBanner().id("top")
                     }
                     if !searching { ContinueWatching() }
                     HStack {
@@ -52,11 +54,6 @@ struct MoviesView: View {
             .scrollDismissesKeyboard(.immediately)
             .refreshable { model.reload(force: true) }
         }
-    }
-
-    private var heroMovie: Movie? {
-        guard let cat = model.catalog else { return nil }
-        return model.movieSelected.flatMap { cat.movie($0) } ?? cat.movies.max { $0.added < $1.added }
     }
 }
 
@@ -178,6 +175,9 @@ struct ContinueWatching: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .contentShape(Rectangle())
                     .onTapGesture { model.playMovie(id) }
+                    .overlay(alignment: .topTrailing) {
+                        RemoveFromContinueButton { withAnimation { model.library.progress[movieKey(id)] = nil } }
+                    }
                     .contextMenu {
                         Button { model.playMovie(id) } label: { Label("Resume", systemImage: "play.fill") }
                         Button { model.playMovie(id, fromStart: true) } label: { Label("Play from the start", systemImage: "backward.end") }

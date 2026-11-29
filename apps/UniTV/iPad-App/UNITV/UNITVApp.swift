@@ -96,8 +96,8 @@ struct AppScreen: View {
     }
 }
 
-/// Logo, tabs, search, what's playing, Reload and Settings. On narrow
-/// screens (portrait) the search moves to a second row.
+/// Logo, tabs, what's playing, search, Reload and Settings. The search
+/// button opens the search bar under them.
 struct HeaderView: View {
     @EnvironmentObject var model: AppModel
     let wide: Bool
@@ -108,17 +108,19 @@ struct HeaderView: View {
                     Image("Logo").resizable().scaledToFit().frame(height: 34)
                         .onTapGesture { model.tab = .quick }
                     TabBar()
-                    if wide { SearchField().frame(maxWidth: 460) }
                     Spacer(minLength: 8)
                     HeaderStatus().frame(maxWidth: 260, alignment: .trailing)
                     if model.loading { ProgressView() }
+                    SearchButton()
                     AppButton(icon: "arrow.clockwise", label: wide ? "Reload" : "", enabled: !model.loading && model.settings.hasCredentials) {
                         model.reload(force: true)
                     }
                     AppButton(icon: "slider.horizontal.3") { model.showSettings = true }
                         .accessibilityLabel("Settings")
                 }
-                if !wide { SearchField() }
+                if model.searchOpen {
+                    SearchBar().transition(.move(edge: .top).combined(with: .opacity))
+                }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
@@ -156,44 +158,6 @@ struct TabBar: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.lineStrong))
         .fixedSize()
-    }
-}
-
-struct SearchField: View {
-    @EnvironmentObject var model: AppModel
-
-    private var hint: String {
-        guard let c = model.catalog else { return "Search" }
-        switch model.tab {
-        case .quick: return "Search quick access"
-        case .live: return "Search \(group(c.live.count)) channels"
-        case .movies: return "Search \(group(c.movies.count)) movies"
-        case .series: return "Search \(group(c.series.count)) series"
-        case .downloads: return "Search downloads"
-        }
-    }
-
-    var body: some View {
-        let text = Binding(get: { model.search[model.tab] ?? "" }, set: {
-            model.search[model.tab] = $0
-            model.playerPage = false
-        })
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-            TextField(hint, text: text)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .foregroundStyle(Theme.text)
-            if !text.wrappedValue.isEmpty {
-                Button { text.wrappedValue = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted).frame(width: 36, height: 36)
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 48)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.lineStrong))
     }
 }
 

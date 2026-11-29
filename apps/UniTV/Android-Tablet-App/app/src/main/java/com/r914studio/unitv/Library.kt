@@ -124,6 +124,11 @@ data class Library(
     fun toggleFavSeries(id: String) = copy(favSeries = toggle(favSeries, id))
 
     /** Movies started and not finished, most recent first. */
+    /** Series whose last-watched episode is started and not finished: series id, episode id, progress; most recent first. */
+    fun continueSeries(): List<Triple<String, String, WatchProgress>> =
+        lastEpisode.mapNotNull { (s, e) -> progress[episodeKey(e)]?.takeIf { it.resumable }?.let { Triple(s, e, it) } }
+            .sortedByDescending { it.third.at }
+
     fun continueMovies(): List<Pair<String, WatchProgress>> =
         progress.filter { it.key.startsWith("m:") && it.value.resumable }
             .map { it.key.drop(2) to it.value }

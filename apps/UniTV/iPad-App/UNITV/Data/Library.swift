@@ -146,6 +146,15 @@ struct Library: Codable, Equatable {
     mutating func toggleFavSeries(_ id: String) { Library.toggle(&favSeries, id) }
 
     /// Movies started and not finished, most recent first.
+    /// Series whose last-watched episode is started and not finished, most
+    /// recent first.
+    func continueSeries() -> [(series: String, episode: String, progress: WatchProgress)] {
+        lastEpisode.compactMap { s, e in
+            progress[episodeKey(e)].flatMap { $0.resumable ? (series: s, episode: e, progress: $0) : nil }
+        }
+        .sorted { $0.progress.at > $1.progress.at }
+    }
+
     func continueMovies() -> [(String, WatchProgress)] {
         progress.filter { $0.key.hasPrefix("m:") && $0.value.resumable }
             .map { (String($0.key.dropFirst(2)), $0.value) }

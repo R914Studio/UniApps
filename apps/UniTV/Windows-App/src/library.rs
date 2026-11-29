@@ -119,6 +119,18 @@ impl Library {
         list.sort_by_key(|(_, p)| std::cmp::Reverse(p.at));
         list
     }
+
+    /// Series whose last-watched episode is started and not finished: series
+    /// id, episode id and its progress, most recent first.
+    pub fn continue_series(&self) -> Vec<(&str, &str, &Progress)> {
+        let mut list: Vec<(&str, &str, &Progress)> = self
+            .last_episode
+            .iter()
+            .filter_map(|(s, e)| self.progress.get(&episode_key(e)).filter(|p| p.resumable()).map(|p| (s.as_str(), e.as_str(), p)))
+            .collect();
+        list.sort_by_key(|(_, _, p)| std::cmp::Reverse(p.at));
+        list
+    }
 }
 
 fn toggle(list: &mut Vec<String>, id: &str) {
@@ -127,5 +139,29 @@ fn toggle(list: &mut Vec<String>, id: &str) {
             list.remove(i);
         }
         None => list.push(id.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prog(pos: f64, at: i64) -> Progress {
+        Progress { pos, dur: 2400.0, at, title: "Show · S1 E1".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn continue_series_lists_unfinished_newest_first() {
+        let mut lib = Library::default();
+        lib.last_episode.insert("a".into(), "1".into());
+        lib.last_episode.insert("b".into(), "2".into());
+        lib.last_episode.insert("c".into(), "3".into());
+        lib.progress.insert(episode_key("1"), prog(600.0, 10));
+        lib.progress.insert(episode_key("2"), prog(900.0, 20));
+        lib.progress.insert(episode_key("3"), prog(2400.0, 30)); // finished
+        let list: Vec<&str> = lib.continue_series().iter().map(|(s, _, _)| *s).collect();
+        assert_eq!(list, vec!["b", "a"]);
+        lib.last_episode.remove("b");
+        assert_eq!(lib.continue_series().len(), 1);
     }
 }

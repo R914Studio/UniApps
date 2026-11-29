@@ -77,6 +77,7 @@ fun AppScreen() {
     BackHandler(enabled = model.fullscreen) { model.fullscreen = false }
     BackHandler(enabled = !model.fullscreen && model.playerPage) { model.playerPage = false }
     BackHandler(enabled = !model.fullscreen && !model.playerPage && model.tab == Tab.Live && model.liveGuide) { model.liveGuide = false }
+    BackHandler(enabled = !model.fullscreen && model.searchOpen) { model.closeSearch() }
 
     if (model.inPip) {
         // Picture-in-picture: only the video.
@@ -123,7 +124,7 @@ private fun Content() {
     }
 }
 
-/** Logo, tabs, search, what's playing, Reload and Settings. On narrow screens (portrait) the search moves to a second row. */
+/** Logo, tabs, what's playing, search, Reload and Settings; the search bar under them while it's open. */
 @Composable
 private fun HeaderView(wide: Boolean) {
     val model = App.model
@@ -137,16 +138,17 @@ private fun HeaderView(wide: Boolean) {
                 Modifier.height(34.dp).pressable { model.tab = Tab.Quick },
             )
             TabBar(wide)
-            // The search takes the room left (at most 460), the status sits at the right.
-            Box(Modifier.weight(1f)) { if (wide) SearchField(Modifier.widthIn(max = 460.dp).fillMaxWidth()) }
+            Spacer(Modifier.weight(1f))
             HeaderStatus(Modifier.widthIn(max = 260.dp))
             if (model.loading) CircularProgressIndicator(color = Theme.accent, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            SearchButton()
             AppButton(icon = Icons.Filled.Refresh, label = if (wide) "Reload" else "", enabled = !model.loading && model.settings.hasCredentials, description = "Reload") {
                 model.reload(force = true)
             }
             AppButton(icon = Icons.Filled.Tune, description = "Settings") { model.showSettings = true }
         }
-        if (!wide) SearchField(Modifier.fillMaxWidth())
+        // The search button opens the search bar here, with the keyboard up.
+        if (model.searchOpen) SearchBar()
     }
 }
 
@@ -181,54 +183,6 @@ private fun TabBar(wide: Boolean) {
             ) {
                 Icon(tab.icon(on), null, tint = color, modifier = Modifier.size(19.dp))
                 Text(tab.label, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchField(modifier: Modifier) {
-    val model = App.model
-    val c = model.catalog
-    val hint = when {
-        c == null -> "Search"
-        else -> when (model.tab) {
-            Tab.Quick -> "Search quick access"
-            Tab.Live -> "Search ${group(c.live.size)} channels"
-            Tab.Movies -> "Search ${group(c.movies.size)} movies"
-            Tab.Series -> "Search ${group(c.series.size)} series"
-            Tab.Downloads -> "Search downloads"
-        }
-    }
-    val text = model.search[model.tab] ?: ""
-    val set = { v: String ->
-        model.search[model.tab] = v
-        model.playerPage = false
-    }
-    Row(
-        modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Theme.surface)
-            .border(1.dp, Theme.lineStrong, RoundedCornerShape(10.dp))
-            .padding(start = 14.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(Icons.Filled.Search, null, tint = Theme.muted, modifier = Modifier.size(20.dp))
-        Box(Modifier.weight(1f)) {
-            if (text.isEmpty()) T(hint, size = 16.sp, color = Theme.muted, lines = 1)
-            BasicTextField(
-                text, set, singleLine = true,
-                textStyle = TextStyle(color = Theme.text, fontSize = 16.sp),
-                cursorBrush = SolidColor(Theme.accent),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Text),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (text.isNotEmpty()) {
-            Box(Modifier.size(36.dp).pressable { set("") }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Cancel, "Clear", tint = Theme.muted, modifier = Modifier.size(20.dp))
             }
         }
     }

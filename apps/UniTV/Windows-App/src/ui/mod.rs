@@ -1,6 +1,7 @@
 //! The five tabs and the player, drawn into the main window.
 
 pub mod downloads;
+pub mod banner;
 pub mod guide;
 pub mod live;
 pub mod movies;
@@ -101,6 +102,20 @@ pub fn format_minutes(secs: f64) -> String {
 pub fn initials(name: &str) -> String {
     let out: String = name.split_whitespace().filter_map(|w| w.chars().find(|c| c.is_alphanumeric())).take(2).collect();
     out.to_uppercase()
+}
+
+/// The ✕ in the top right corner of a Continue watching tile (call before
+/// drawing the tile, paint with `paint_remove_button` after).
+pub fn remove_button(ui: &mut egui::Ui, tile: Rect, id: egui::Id) -> egui::Response {
+    let r = Rect::from_center_size(pos2(tile.right() - 20.0, tile.top() + 20.0), Vec2::splat(28.0));
+    ui.interact(r, id, egui::Sense::click()).on_hover_text("Remove from Continue watching").on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+pub fn paint_remove_button(ui: &egui::Ui, tile: Rect, resp: &egui::Response) {
+    let c = pos2(tile.right() - 20.0, tile.top() + 20.0);
+    let fill = if resp.hovered() { theme::LIVE } else { egui::Color32::from_black_alpha(200) };
+    ui.painter().circle_filled(c, 13.0, fill);
+    crate::icons::paint(ui.painter(), Rect::from_center_size(c, Vec2::splat(11.0)), crate::icons::Icon::Close, egui::Color32::WHITE);
 }
 
 /// A section title with an optional count pill after it; returns the rect used.

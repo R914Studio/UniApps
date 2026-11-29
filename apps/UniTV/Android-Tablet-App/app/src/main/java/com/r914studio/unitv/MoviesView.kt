@@ -1,7 +1,8 @@
 package com.r914studio.unitv
 
-// The Movies tab: a hero for the picked (or newest) movie, Continue
-// watching, then all movies as posters with category chips and sorting.
+// The Movies tab: a sliding banner with the picked movie and those new this
+// week, Continue watching, then all movies as posters with category chips
+// and sorting.
 // Port of the iPad app's MoviesView.swift.
 
 import android.content.Intent
@@ -65,14 +66,14 @@ fun MoviesView() {
     val cat = model.catalog ?: return
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    val hero = model.movieSelected?.let { cat.movie(it) } ?: cat.movies.maxByOrNull { it.added }
     PullToRefreshBox(isRefreshing = model.loading, onRefresh = { model.reload(force = true) }, modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             GridCells.Adaptive(160.dp), state = grid, modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(22.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 30.dp),
         ) {
-            if (!searching && hero != null) item(span = { GridItemSpan(maxLineSpan) }, key = "hero") { MovieHero(hero) }
+            // The picked movie and those new this week; swipe to see the next.
+            if (!searching) item(span = { GridItemSpan(maxLineSpan) }, key = "hero") { MovieBanner() }
             if (!searching) item(span = { GridItemSpan(maxLineSpan) }, key = "continue") { ContinueWatching() }
             item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -104,13 +105,13 @@ fun MoviesView() {
 }
 
 @Composable
-private fun MovieHero(movie: Movie) {
+fun MovieHero(movie: Movie) {
     val model = App.model
     val info = model.vodInfo(movie.id)
     val progress = model.library.progress[movieKey(movie.id)]?.takeIf { it.resumable }
     val trailer = info?.trailer?.ifEmpty { null } ?: movie.trailer.ifEmpty { null }
     Row(
-        Modifier.fillMaxWidth().height(360.dp).clip(RoundedCornerShape(16.dp)).background(Theme.hero)
+        Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Theme.hero)
             .border(1.dp, Theme.line, RoundedCornerShape(16.dp)),
     ) {
         Column(Modifier.weight(1f).fillMaxHeight().padding(40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -204,6 +205,9 @@ private fun ContinueWatching() {
                                 Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(24.dp))
                             }
                             ProgressLine(p.fraction, Modifier.align(Alignment.BottomCenter), height = 4.dp)
+                            RemoveFromContinueButton(Modifier.align(Alignment.TopEnd)) {
+                                model.library = model.library.copy(progress = model.library.progress - movieKey(id))
+                            }
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {

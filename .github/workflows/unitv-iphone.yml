@@ -67,7 +67,7 @@ jobs:
             xcrun simctl io "$udid" screenshot "screenshots/$screen.png"
           done
         env:
-          SCREENS: quick-play quick live live-play guide movies movies-play series series-play downloads full-play
+          SCREENS: quick-play quick live live-play guide movies movies-play series series-play search downloads full-play
 
       - name: Unsigned IPA for Sideloadly
         run: |

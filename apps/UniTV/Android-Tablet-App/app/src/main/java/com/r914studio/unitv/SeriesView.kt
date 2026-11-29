@@ -1,243 +1,198 @@
 package com.r914studio.unitv
 
-// The Series tab: posters with category chips on the left, and the picked
-// series on the right with Resume, its seasons and episodes. Port of the
-// iPad app's SeriesView.swift.
+// The Series tab, laid out like Movies: a sliding banner with the picked
+// series and those with new episodes, the banner series' seasons with their
+// episodes in a row that slides sideways (Banner.kt), then all series as
+// posters with category chips and sorting. Same file in the tablet and
+// phone apps. Port of the iPad app's SeriesView.swift.
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import java.util.Locale
 
-/** "NEW EP" when the series changed this recently. */
-private const val NEW_EPISODE_SECS = 7 * 86400L
+/** Posters in the Series grid. */
+private val SERIES_COLUMNS = if (PHONE_LAYOUT) GridCells.Adaptive(104.dp) else GridCells.Adaptive(150.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SeriesView() {
     val model = App.model
+    val cat = model.catalog ?: return
     val searching = (model.search[Tab.Series] ?: "").isNotBlank()
     val items = model.seriesItems
-    val cat = model.catalog ?: return
-    val shown = model.seriesSelected?.let { cat.series(it) } ?: items.firstOrNull()?.let { cat.series[it] }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val panelW = minOf(400.dp, maxWidth * 0.4f)
-        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val shown = if (searching) null else model.seriesInBanner
+    val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    PullToRefreshBox(isRefreshing = model.loading, onRefresh = { model.reload(force = true) }, modifier = Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            SERIES_COLUMNS, state = grid, modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(if (PHONE_LAYOUT) 10.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (PHONE_LAYOUT) 16.dp else 22.dp),
+            contentPadding = PaddingValues(bottom = 30.dp),
+        ) {
+            if (shown != null) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "banner") { SeriesBanner() }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "episodes") { SeasonsAndEpisodes(shown) }
+            }
+            val continuing = if (searching) emptyList() else model.library.continueSeries().take(10)
+            if (continuing.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "continue") { SeriesContinueWatching(continuing) }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { SectionTitle(if (searching) "Results" else "Series", items.size) }
+                    Box(Modifier.weight(1f)) { SectionTitle(if (searching) "Results" else "All series", items.size) }
+                    val sortLabel = if (model.seriesSort == VodSort.Added) "Recently updated" else model.seriesSort.label
                     AppButton(
                         icon = Icons.Filled.SwapVert,
-                        label = "Sort: ${if (model.seriesSort == VodSort.Added) "Recently updated" else model.seriesSort.label}", height = 40.dp,
+                        label = if (PHONE_LAYOUT) (if (model.seriesSort == VodSort.Added) "Updated" else model.seriesSort.label) else "Sort: $sortLabel",
+                        height = if (PHONE_LAYOUT) 36.dp else 40.dp, description = "Sort: $sortLabel",
                     ) { model.seriesSort = model.seriesSort.next }
                 }
-                if (!searching) FilterChips(cat.seriesCategories, model.library.favSeries.size, model.seriesFilter) { model.seriesFilter = it }
-                if (items.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        T(if (model.seriesFilter == Filter.Favourites) "No favourite series yet. Tap ☆ on a series to add it." else "No series here.", size = 16.sp, color = Theme.muted)
+            }
+            if (!searching) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "chips") {
+                    FilterChips(cat.seriesCategories, model.library.favSeries.size, model.seriesFilter) { model.seriesFilter = it }
+                }
+            }
+            if (items.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                        T(
+                            if (model.seriesFilter == Filter.Favourites && !searching) "No favourite series yet. Tap ☆ on a series to add it." else "No series here.",
+                            size = 15.sp, color = Theme.muted,
+                        )
                     }
-                } else {
-                    PullToRefreshBox(isRefreshing = model.loading, onRefresh = { model.reload(force = true) }, modifier = Modifier.fillMaxSize()) {
-                        LazyVerticalGrid(
-                            GridCells.Adaptive(150.dp), Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(22.dp),
-                            contentPadding = PaddingValues(bottom = 20.dp),
-                        ) {
-                            items(items, key = { "s" + cat.series[it].id }) { i ->
-                                val s = cat.series[i]
-                                SeriesPoster(s, s.id == shown?.id)
-                            }
-                        }
+                }
+            } else {
+                items(items, key = { "s" + cat.series[it].id }) { i ->
+                    val s = cat.series[i]
+                    SeriesPoster(s, s.id == shown?.id) {
+                        // The banner turns to the picked series (it goes first).
+                        model.seriesSelected = s.id
+                        scope.launch { grid.animateScrollToItem(0) }
                     }
                 }
             }
-            if (shown != null) SeriesPanel(shown, Modifier.width(panelW).fillMaxHeight())
         }
     }
 }
 
 @Composable
-private fun SeriesPoster(series: Series, selected: Boolean) {
+private fun SeriesPoster(series: Series, selected: Boolean, select: () -> Unit) {
     val model = App.model
+    val pad = if (PHONE_LAYOUT) 5.dp else 8.dp
     ContextMenuBox(
         actions = {
             listOf(MenuAction(if (model.library.isFavSeries(series.id)) "Remove from favourites" else "Add to favourites") {
                 model.library = model.library.toggleFavSeries(series.id)
             })
         },
-        onClick = {
-            if (model.seriesSelected != series.id) model.seriesSeason = null
-            model.seriesSelected = series.id
-        },
+        onClick = select,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.border(2.dp, if (selected) Theme.accent else Color.Transparent, RoundedCornerShape(10.dp))) {
                 PosterImage(series.cover, series.title)
-                if (nowSecs() - series.lastModified < NEW_EPISODE_SECS) {
-                    Badge("NEW EP", Modifier.align(Alignment.TopStart).padding(8.dp), fill = Theme.accent, color = Theme.bg)
+                if (nowSecs() - series.lastModified < BANNER_NEW_SECS) {
+                    Badge("NEW EP", Modifier.align(Alignment.TopStart).padding(pad), fill = Theme.accent, color = Theme.bg)
                 } else if (model.library.isFavSeries(series.id)) {
-                    Icon(Icons.Filled.Star, null, tint = Theme.accent, modifier = Modifier.align(Alignment.TopStart).padding(10.dp).size(20.dp))
+                    Icon(Icons.Filled.Star, null, tint = Theme.accent, modifier = Modifier.align(Alignment.TopStart).padding(pad + 2.dp).size(if (PHONE_LAYOUT) 16.dp else 20.dp))
                 }
-                if (series.rating > 0) Badge(String.format(Locale.US, "★ %.1f", series.rating), Modifier.align(Alignment.TopEnd).padding(8.dp))
+                if (series.rating > 0) Badge(String.format(Locale.US, "★ %.1f", series.rating), Modifier.align(Alignment.TopEnd).padding(pad))
             }
-            T(series.title, size = 14.sp, weight = FontWeight.SemiBold, lines = 1)
+            T(series.title, size = if (PHONE_LAYOUT) 13.sp else 14.sp, weight = FontWeight.SemiBold, lines = 1)
             T(
                 listOf(series.year, series.genre.split(",").firstOrNull()?.trim() ?: "").filter { it.isNotEmpty() }.joinToString(" · "),
-                size = 12.sp, color = Theme.muted, lines = 1,
+                size = if (PHONE_LAYOUT) 11.sp else 12.sp, color = Theme.muted, lines = 1,
             )
         }
     }
 }
 
+/** Series with an unfinished episode, to carry on watching. Tap to resume; ✕ takes one out. */
 @Composable
-private fun SeriesPanel(series: Series, modifier: Modifier) {
-    val model = App.model
-    val info = model.seriesInfo(series.id)
-
-    /** What Resume plays: the last episode if unfinished, else the one after it, else the first. With its label. */
-    fun resumeTarget(info: SeriesInfo): Pair<Episode, String>? {
-        val last = model.library.lastEpisode[series.id]?.let { info.episode(it) }
-        val pick: Pair<Episode, String>? = when {
-            last != null && model.library.progress[episodeKey(last.id)]?.finished == true ->
-                info.next(last.id)?.let { it to "Play" } ?: (last to "Watch again")
-            last != null -> last to "Resume"
-            else -> info.first()?.let { it to "Play" }
-        }
-        return pick?.let { it.first to "${it.second} S${it.first.season} · E${it.first.num}" }
-    }
-
-    val target = info?.let { resumeTarget(it) }
-    val playing = (model.now?.media as? Media.Episode)?.series == series.id && model.player.isPlaying
-    Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Theme.card).border(1.dp, Theme.line, RoundedCornerShape(16.dp)).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (playing) {
-            MiniPlayer(Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 12.dp)
-            T(series.title, size = 21.sp, weight = FontWeight.Bold, lines = 1)
-            model.now?.let { T("Now playing · ${it.title.split(" · ").last()} · ${it.subtitle}", size = 13.sp, color = Theme.accent, lines = 1) }
-        } else {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
-                RemoteImage(
-                    series.backdrop.ifEmpty { series.cover }, Modifier.fillMaxSize(),
-                    if (series.backdrop.isEmpty()) PictureSize.Poster else PictureSize.Backdrop,
-                ) { Box(Modifier.fillMaxSize().background(Theme.placeholder(series.title))) }
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))))
-                T(series.title, size = 26.sp, weight = FontWeight.Bold, color = Color.White, lines = 2, modifier = Modifier.align(Alignment.BottomStart).padding(16.dp))
+private fun SeriesContinueWatching(list: List<Triple<String, String, WatchProgress>>) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (PHONE_LAYOUT) 12.dp else 14.dp)) {
+        SectionTitle("Continue watching")
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(if (PHONE_LAYOUT) 12.dp else 16.dp)) {
+            items(list.size, key = { list[it].first }) { k ->
+                val (series, ep, p) = list[k]
+                SeriesContinueTile(series, ep, p)
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            val meta = buildList {
-                if (series.year.isNotEmpty()) add(series.year)
-                series.genre.split(",").firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
-                if (info != null) add(if (info.seasons.size == 1) "1 season" else "${info.seasons.size} seasons")
-                if (series.rating > 0) add(String.format(Locale.US, "★ %.1f", series.rating))
-            }
-            for (m in meta) T(m, size = 13.sp, color = Theme.muted, lines = 1)
-        }
-        T(series.plot, size = 14.sp, color = Theme.text.copy(alpha = 0.85f), lines = 3)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            AccentButton(target?.second ?: if (info == null) "Loading episodes…" else "No episodes", Modifier.weight(1f), enabled = target != null) {
-                target?.let { model.playEpisode(series.id, it.first) }
-            }
-            if (series.trailer.isNotEmpty()) {
-                AppButton(kind = ButtonKind.Soft, icon = Icons.Outlined.Movie, height = 48.dp, description = "Trailer") { openTrailer(series.trailer) }
-            }
-            StarButton(model.library.isFavSeries(series.id), Modifier.clip(RoundedCornerShape(10.dp)).background(Theme.raised), size = 48.dp) {
-                model.library = model.library.toggleFavSeries(series.id)
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Theme.line))
-        if (info != null && info.seasons.isNotEmpty()) {
-            val season = model.seriesSeason?.takeIf { n -> info.seasons.any { it.first == n } } ?: target?.first?.season ?: info.seasons[0].first
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (n in info.seasons.map { it.first }) Chip(if (n == 0) "Specials" else "Season $n", n == season) { model.seriesSeason = n }
-            }
-            val episodes = info.seasons.firstOrNull { it.first == season }?.second ?: emptyList()
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items(episodes, key = { it.id }) { ep -> EpisodeRow(series, ep, ep.id == target?.first?.id) }
-            }
-        } else if (info == null) {
-            Box(Modifier.fillMaxWidth().padding(top = 20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Theme.accent) }
-            Spacer(Modifier.weight(1f))
-        } else {
-            Spacer(Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun EpisodeRow(series: Series, episode: Episode, current: Boolean) {
+private fun SeriesContinueTile(seriesID: String, episodeID: String, p: WatchProgress) {
     val model = App.model
-    val progress = model.library.progress[episodeKey(episode.id)]
-    ContextMenuBox(
-        actions = {
-            buildList {
-                add(MenuAction("Play") { model.playEpisode(series.id, episode) })
-                add(MenuAction("Play from the start") { model.playEpisode(series.id, episode, fromStart = true) })
-                if (model.downloads.item(episodeKey(episode.id)) == null) add(MenuAction("Download") { model.downloadEpisode(series.id, episode) })
+    // Asks for the episodes now, so a tap can play straight away.
+    val info = model.seriesInfo(seriesID)
+    // Plays the episode once the series' episodes are known; until then the banner shows the series.
+    val resume = {
+        val ep = info?.episode(episodeID)
+        if (ep != null) model.playEpisode(seriesID, ep) else model.seriesSelected = seriesID
+    }
+    val forget = { model.library = model.library.copy(lastEpisode = model.library.lastEpisode - seriesID) }
+    Column(Modifier.width(if (PHONE_LAYOUT) 230.dp else 300.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ContextMenuBox(
+            actions = {
+                listOf(
+                    MenuAction("Resume") { resume() },
+                    MenuAction("Details") { model.seriesSelected = seriesID },
+                    MenuAction("Remove from Continue watching", destructive = true) { forget() },
+                )
+            },
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)),
+            onClick = { resume() },
+        ) {
+            RemoteImage(p.image, Modifier.fillMaxSize(), if ("w1280" in p.image) PictureSize.Backdrop else PictureSize.Poster) {
+                Box(Modifier.fillMaxSize().background(Theme.placeholder(p.title)))
             }
-        },
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (current) Theme.accentSoft else Color.Transparent),
-        onClick = { model.playEpisode(series.id, episode) },
-    ) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(80.dp, 48.dp).clip(RoundedCornerShape(8.dp))) {
-                RemoteImage(episode.image, Modifier.fillMaxSize(), PictureSize.Poster) { Box(Modifier.fillMaxSize().background(Theme.placeholder(series.title))) }
-                if (episode.image.isEmpty() || current) {
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (episode.image.isEmpty()) 0f else 0.45f)))
-                    T("E${episode.num}", size = 14.sp, weight = FontWeight.Bold, color = Color.White, modifier = Modifier.align(Alignment.Center))
-                }
+            Box(Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(24.dp))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                T(episode.title, size = 14.sp, weight = FontWeight.SemiBold, lines = 1)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (episode.durationSecs > 0) T(formatMinutes(episode.durationSecs.toDouble()), size = 12.sp, color = Theme.muted)
-                    ProgressLine(progress?.let { if (it.finished) 1.0 else it.fraction } ?: 0.0, Modifier.weight(1f))
-                }
-            }
-            DownloadButton(episodeKey(episode.id)) { model.downloadEpisode(series.id, episode) }
-            Icon(Icons.Filled.PlayArrow, null, tint = if (current) Theme.accent else Theme.muted, modifier = Modifier.width(30.dp).size(18.dp))
+            ProgressLine(p.fraction, Modifier.align(Alignment.BottomCenter), height = 4.dp)
+            RemoveFromContinueButton(Modifier.align(Alignment.TopEnd)) { forget() }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            T(p.title, size = if (PHONE_LAYOUT) 13.sp else 14.sp, weight = FontWeight.SemiBold, lines = 1, modifier = Modifier.weight(1f))
+            T("${formatMinutes(p.dur - p.pos)} left", size = 12.sp, color = Theme.muted, lines = 1)
         }
     }
 }

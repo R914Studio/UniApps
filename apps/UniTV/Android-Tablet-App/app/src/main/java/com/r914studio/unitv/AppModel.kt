@@ -6,6 +6,7 @@ package com.r914studio.unitv
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -146,10 +147,38 @@ class AppModel(private val context: Context) {
     var liveCatchup by mutableStateOf(false)
     var movieFilter by mutableStateOf<Filter>(Filter.All)
     var movieSort by mutableStateOf(VodSort.Added)
-    var movieSelected by mutableStateOf<String?>(null)
+    private var movieSelectedState by mutableStateOf<String?>(null)
+    /** The movie picked from the posters; it goes first in the banner. */
+    var movieSelected: String?
+        get() = movieSelectedState
+        set(v) {
+            if (v != movieSelectedState) movieBanner = 0
+            movieSelectedState = v
+        }
+    /** The page each banner shows (Movies, Series). */
+    var movieBanner by mutableIntStateOf(0)
+    private var seriesBannerState by mutableIntStateOf(0)
+    var seriesBanner: Int
+        get() = seriesBannerState
+        set(v) {
+            if (v != seriesBannerState) seriesSeason = null
+            seriesBannerState = v
+        }
+    /** The search bar is open under the header. */
+    var searchOpen by mutableStateOf(false)
     var seriesFilter by mutableStateOf<Filter>(Filter.All)
     var seriesSort by mutableStateOf(VodSort.Added)
-    var seriesSelected by mutableStateOf<String?>(null)
+    private var seriesSelectedState by mutableStateOf<String?>(null)
+    /** The series picked from the posters; it goes first in the banner. */
+    var seriesSelected: String?
+        get() = seriesSelectedState
+        set(v) {
+            if (v != seriesSelectedState) {
+                seriesBanner = 0
+                seriesSeason = null
+            }
+            seriesSelectedState = v
+        }
     var seriesSeason by mutableStateOf<Int?>(null)
     var quickEditing by mutableStateOf(false)
     /** The Picture panel is open (full screen keeps its controls up meanwhile). */
@@ -193,6 +222,26 @@ class AppModel(private val context: Context) {
     }
 
     // MARK: Data
+
+    /** Made-up lists for trying the app without an IPTV account (Demo.kt). Nothing is saved. */
+    fun loadDemo(screen: String?) {
+        val cat = Demo.catalog()
+        catalog = cat
+        guide = Demo.guide()
+        for (s in cat.series) seriesInfo[s.id] = Demo.seriesInfo()
+        status = cat.summary
+        showSettings = false
+        dataGen++
+        when (screen) {
+            "movies" -> tab = Tab.Movies
+            "series" -> tab = Tab.Series
+            "search" -> {
+                tab = Tab.Movies
+                searchOpen = true
+                search[Tab.Movies] = "the"
+            }
+        }
+    }
 
     fun reload(force: Boolean) {
         if (loading || !settings.hasCredentials) return
@@ -238,6 +287,51 @@ class AppModel(private val context: Context) {
     }
 
     // MARK: Lists
+
+    /** The Movies banner: the picked movie, then those new this week. */
+    val movieBannerItems: List<Int>
+        get() {
+            val cat = catalog ?: return emptyList()
+            return cached("movieBanner", movieSelected ?: "") {
+                bannerIndexes(movieSelected?.let { cat.movieIndex[it] }, cat.movies.map { it.added })
+            }
+        }
+
+    /** The Series banner: the picked series, then those with new episodes. */
+    val seriesBannerItems: List<Int>
+        get() {
+            val cat = catalog ?: return emptyList()
+            return cached("seriesBanner", seriesSelected ?: "") {
+                bannerIndexes(seriesSelected?.let { cat.seriesIndex[it] }, cat.series.map { it.lastModified })
+            }
+        }
+
+    /** The series the Series banner shows now (its seasons are listed under it). */
+    val seriesInBanner: Series?
+        get() {
+            val cat = catalog ?: return null
+            val items = seriesBannerItems
+            return if (items.isEmpty()) null else cat.series[items[seriesBanner.coerceIn(0, items.size - 1)]]
+        }
+
+    /** What the search bar says while empty. */
+    val searchHint: String
+        get() {
+            val c = catalog ?: return "Search"
+            return when (tab) {
+                Tab.Quick -> "Search quick access"
+                Tab.Live -> "Search ${group(c.live.size)} channels"
+                Tab.Movies -> "Search ${group(c.movies.size)} movies"
+                Tab.Series -> "Search ${group(c.series.size)} series"
+                Tab.Downloads -> "Search downloads"
+            }
+        }
+
+    /** Closes the search bar and clears what was searched. */
+    fun closeSearch() {
+        search[tab] = ""
+        searchOpen = false
+    }
 
     private fun cached(name: String, key: String, build: () -> List<Int>): List<Int> {
         val full = "$key|$dataGen"
@@ -623,4 +717,23 @@ class AppModel(private val context: Context) {
             }
         }
     }
+}
+
+/** Counts as new (banners, badges) when added or changed this recently. */
+const val BANNER_NEW_SECS = 7 * 86400L
+
+/**
+ * A banner's titles, as indexes into [times] (when each was added or last
+ * changed): the picked one first, then those new this week (newest first),
+ * topped up with the newest when fewer than five are new; ten at most.
+ */
+fun bannerIndexes(picked: Int?, times: List<Long>, now: Long = nowSecs()): List<Int> {
+    var newest = times.indices.sortedByDescending { times[it] }.take(10)
+    val fresh = newest.count { now - times[it] < BANNER_NEW_SECS }
+    newest = newest.take(maxOf(fresh, 5)).toMutableList()
+    if (picked != null) {
+        newest.remove(picked)
+        newest.add(0, picked)
+    }
+    return newest.take(10)
 }

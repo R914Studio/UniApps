@@ -156,7 +156,8 @@ impl App {
         self.quick.scroll_to_cursor = false;
         self.take_quick_drag(&ui.ctx().clone());
 
-        // Dragging in Edit order: show where the row would land; drop it there.
+        // Dragging (by a row's grip, or a whole row in Edit order): show where
+        // the row would land; drop it there.
         if let Some(from) = self.quick.dragging {
             let pointer = ui.ctx().pointer_latest_pos();
             let target = pointer.and_then(|p| rows.iter().find(|(_, r)| r.contains(p)).map(|(i, r)| (*i, *r)));
@@ -212,10 +213,17 @@ impl App {
         }
         let cy = rect.center().y;
         let mut x = rect.left() + 14.0;
-        if editing {
-            icons::paint(&p, Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(12.0)), Icon::Grip, theme::DISABLED);
-            x += 22.0;
+        // The grip: drag it to move the channel (any time, as in the Live
+        // tab's categories).
+        let handle = Rect::from_min_size(rect.min, Vec2::new(36.0, ROW_HEIGHT));
+        let grip = ui.interact(handle, ui.id().with(("quick_grip", idx)), Sense::drag());
+        let grip_color = if grip.hovered() || dragged { theme::TEXT } else { theme::DISABLED };
+        icons::paint(&p, Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(12.0)), Icon::Grip, grip_color);
+        if grip.drag_started() {
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("quick_drag"), idx));
         }
+        grip.on_hover_cursor(egui::CursorIcon::Grab).on_hover_text("Drag to move");
+        x += 22.0;
         let logo = Rect::from_min_size(pos2(x, cy - LOGO / 2.0), Vec2::splat(LOGO));
         let name = self.cfg.channels[idx].name.clone();
         match self.quick_stream(idx) {

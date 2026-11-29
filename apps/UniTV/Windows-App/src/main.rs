@@ -295,9 +295,12 @@ struct VodState {
     selected: Option<String>,
     /// Scroll back to the top (after picking a poster, to show it).
     scroll_top: bool,
-    /// Series: the season shown in the side panel.
+    /// Series: the season whose episodes are shown.
     season: Option<u32>,
     list: ListCache,
+    /// The banner's page, and the titles it shows (see ui/banner.rs).
+    banner: usize,
+    banner_list: ListCache,
 }
 
 struct App {
@@ -325,6 +328,10 @@ struct App {
     player_view: bool,
     /// Search text of each tab.
     search: [String; 5],
+    /// The search bar is open (under the header's top row).
+    search_open: bool,
+    /// Put the keyboard in the search bar on the next frame.
+    search_focus: bool,
     /// Movies and episodes saved on the PC.
     downloads: downloads::Downloads,
     /// Downloads are held back because something plays online.
@@ -398,6 +405,8 @@ impl App {
             tab: Tab::Quick,
             player_view: false,
             search: Default::default(),
+            search_open: false,
+            search_focus: false,
             downloads: downloads::Downloads::new(&cc.egui_ctx),
             downloads_held: false,
             confirm_delete: None,
@@ -1005,7 +1014,8 @@ impl App {
 
     // ---------- Header ----------
 
-    /// Logo, tabs, search, what's playing, Reload and Settings.
+    /// Logo, tabs, the search button, what's playing, Reload and Settings;
+    /// the search bar under them while it's open.
     fn header(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("header")
             .frame(
@@ -1027,10 +1037,6 @@ impl App {
                     }
                     self.tabs(ui);
 
-                    let right = 330.0;
-                    let search_width = (ui.available_width() - right).clamp(180.0, 470.0);
-                    self.search_box(ui, search_width);
-
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
                         if theme::button(ui, Kind::Outline, Some(Icon::Sliders), "", None, 44.0, true)
@@ -1045,13 +1051,44 @@ impl App {
                         if reload.clicked() {
                             self.start_fetch(ctx, true);
                         }
+                        // Search: a button; the bar opens under this row.
+                        let searching = !self.search[self.tab as usize].trim().is_empty();
+                        let kind = if self.search_open || searching { Kind::Soft } else { Kind::Outline };
+                        let search = theme::button(ui, kind, Some(Icon::Search), "", None, 44.0, true).on_hover_text("Search (Ctrl+F)");
+                        if search.clicked() {
+                            self.toggle_search();
+                        }
                         if self.fetch_rx.is_some() {
                             ui.spinner();
                         }
                         self.header_status(ui);
                     });
                 });
+                if self.search_open {
+                    ui.add_space(12.0);
+                    let width = ui.available_width();
+                    self.search_box(ui, width);
+                }
             });
+    }
+
+    /// Opens the search bar with the keyboard in it, or closes it (and
+    /// clears what was searched).
+    fn toggle_search(&mut self) {
+        if self.search_open {
+            self.close_search();
+        } else {
+            self.search_open = true;
+            self.search_focus = true;
+        }
+    }
+
+    fn close_search(&mut self) {
+        self.search_open = false;
+        if !self.search[self.tab as usize].is_empty() {
+            self.search[self.tab as usize].clear();
+            self.movies.scroll_top = true;
+        }
     }
 
     /// The four tabs in a rounded group.
@@ -1107,7 +1144,9 @@ impl App {
             (Tab::Downloads, _) => "Search downloads".into(),
         };
         // A child Ui, so the field doesn't move the header's layout cursor.
-        let field = Rect::from_min_max(pos2(rect.left() + 44.0, rect.top()), pos2(rect.right() - 12.0, rect.bottom()));
+        // ✕ at the right closes the bar.
+        let close = Rect::from_center_size(pos2(rect.right() - 26.0, rect.center().y), Vec2::splat(34.0));
+        let field = Rect::from_min_max(pos2(rect.left() + 44.0, rect.top()), pos2(close.left() - 8.0, rect.bottom()));
         let mut child = ui.new_child(UiBuilder::new().max_rect(field).layout(Layout::left_to_right(Align::Center)));
         let resp = child.add(
             egui::TextEdit::singleline(&mut self.search[self.tab as usize])
@@ -1118,11 +1157,25 @@ impl App {
                 .text_color(theme::TEXT)
                 .desired_width(field.width()),
         );
+        if std::mem::take(&mut self.search_focus) {
+            resp.request_focus();
+        }
         if resp.changed() {
             if self.player_view {
                 self.player_view = false;
             }
             self.movies.scroll_top = true;
+            self.series.scroll_top = true;
+        }
+        let close_resp = ui.interact(close, id.with("close"), Sense::click()).on_hover_text("Close search (Esc)");
+        let color = if close_resp.hovered() { theme::TEXT } else { theme::MUTED };
+        if close_resp.hovered() {
+            ui.painter().rect_filled(close, 8, theme::RAISED);
+        }
+        icons::paint(ui.painter(), Rect::from_center_size(close.center(), Vec2::splat(14.0)), Icon::Close, color);
+        let esc = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+        if close_resp.clicked() || esc || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+            self.close_search();
         }
     }
 
@@ -1158,6 +1211,11 @@ impl App {
     // ---------- Keyboard ----------
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) && !self.fullscreen && self.pip.is_none() {
+            self.search_open = true;
+            self.search_focus = true;
+            return;
+        }
         if ctx.wants_keyboard_input() {
             return;
         }

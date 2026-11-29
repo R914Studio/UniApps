@@ -404,16 +404,3 @@ pub fn image_contain(painter: &Painter, rect: Rect, tex: &egui::TextureHandle) {
     let r = Rect::from_center_size(rect.center(), Vec2::new(w as f32, h as f32) * scale);
     painter.image(tex.id(), r, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
 }
-
-/// A vertical fade from transparent to `color` over `rect` (under titles on posters).
-pub fn fade(painter: &Painter, rect: Rect, color: Color32) {
-    let mut mesh = egui::Mesh::default();
-    let clear = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 0);
-    mesh.colored_vertex(rect.left_top(), clear);
-    mesh.colored_vertex(rect.right_top(), clear);
-    mesh.colored_vertex(rect.left_bottom(), color);
-    mesh.colored_vertex(rect.right_bottom(), color);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(1, 3, 2);
-    painter.add(mesh);
-}

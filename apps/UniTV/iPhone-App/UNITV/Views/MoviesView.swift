@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The Movies tab on the phone: a banner for the picked (or newest) movie,
-// picture on top and details under it, Continue watching scrolling
+// The Movies tab on the phone: a sliding banner with the picked movie and
+// those new this week, picture on top and details under it, Continue watching scrolling
 // sideways, then all movies as posters (three a row) with category chips and
 // sorting. Port of the Windows app's ui/movies.rs.
 
@@ -18,8 +18,9 @@ struct MoviesView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if !searching, let hero = heroMovie {
-                        MovieHero(movie: hero).id("top")
+                    if !searching {
+                        // The picked movie and those new this week; swipe to see the next.
+                        MovieBanner().id("top")
                     }
                     if !searching { ContinueWatching() }
                     HStack {
@@ -54,11 +55,6 @@ struct MoviesView: View {
             .scrollDismissesKeyboard(.immediately)
             .refreshable { model.reload(force: true) }
         }
-    }
-
-    private var heroMovie: Movie? {
-        guard let cat = model.catalog else { return nil }
-        return model.movieSelected.flatMap { cat.movie($0) } ?? cat.movies.max { $0.added < $1.added }
     }
 }
 
@@ -107,6 +103,7 @@ struct MovieHero: View {
                 if let cast = info?.cast, !cast.isEmpty {
                     Text("With \(cast)").font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
+                Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     AccentButton(label: progress != nil ? "Resume" : "Play", height: 46) {
                         model.playMovie(movie.id)
@@ -125,7 +122,9 @@ struct MovieHero: View {
                 .padding(.top, 4)
             }
             .padding(14)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(hex: 0x18141C))
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.line))
@@ -187,6 +186,9 @@ struct ContinueWatching: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .contentShape(Rectangle())
                     .onTapGesture { model.playMovie(id) }
+                    .overlay(alignment: .topTrailing) {
+                        RemoveFromContinueButton { withAnimation { model.library.progress[movieKey(id)] = nil } }
+                    }
                     .contextMenu {
                         Button { model.playMovie(id) } label: { Label("Resume", systemImage: "play.fill") }
                         Button { model.playMovie(id, fromStart: true) } label: { Label("Play from the start", systemImage: "backward.end") }

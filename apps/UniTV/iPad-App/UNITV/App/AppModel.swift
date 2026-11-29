@@ -139,10 +139,28 @@ final class AppModel: ObservableObject {
     @Published var liveCatchup = false
     @Published var movieFilter = Filter.all
     @Published var movieSort = VodSort.added
-    @Published var movieSelected: String?
+    /// The movie picked from the posters; it goes first in the banner.
+    @Published var movieSelected: String? {
+        didSet { if movieSelected != oldValue { movieBanner = 0 } }
+    }
+    /// The page each banner shows (Movies, Series).
+    @Published var movieBanner = 0
+    @Published var seriesBanner = 0 {
+        didSet { if seriesBanner != oldValue { seriesSeason = nil } }
+    }
+    /// The search bar is open over the header.
+    @Published var searchOpen = false
     @Published var seriesFilter = Filter.all
     @Published var seriesSort = VodSort.added
-    @Published var seriesSelected: String?
+    /// The series picked from the posters; it goes first in the banner.
+    @Published var seriesSelected: String? {
+        didSet {
+            if seriesSelected != oldValue {
+                seriesBanner = 0
+                seriesSeason = nil
+            }
+        }
+    }
     @Published var seriesSeason: Int?
     @Published var quickEditing = false
     /// The Picture panel is open (full screen keeps its controls up meanwhile).
@@ -227,6 +245,29 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: Lists
+
+    /// The Movies banner: the picked movie, then those new this week.
+    var movieBannerItems: [Int] {
+        guard let cat = catalog else { return [] }
+        return cached("movieBanner", key: movieSelected ?? "") {
+            bannerIndexes(picked: movieSelected.flatMap { cat.movieIndex[$0] }, times: cat.movies.map(\.added))
+        }
+    }
+
+    /// The Series banner: the picked series, then those with new episodes.
+    var seriesBannerItems: [Int] {
+        guard let cat = catalog else { return [] }
+        return cached("seriesBanner", key: seriesSelected ?? "") {
+            bannerIndexes(picked: seriesSelected.flatMap { cat.seriesIndex[$0] }, times: cat.series.map(\.lastModified))
+        }
+    }
+
+    /// The series the Series banner shows now (its seasons are listed under it).
+    var seriesInBanner: Series? {
+        guard let cat = catalog else { return nil }
+        let items = seriesBannerItems
+        return items.isEmpty ? nil : cat.series[items[min(seriesBanner, items.count - 1)]]
+    }
 
     private func cached(_ name: String, key: String, build: () -> [Int]) -> [Int] {
         let full = "\(key)|\(dataGen)"
@@ -609,6 +650,7 @@ final class AppModel: ObservableObject {
         case "movies": tab = .movies
         case "series": tab = .series; seriesSelected = catalog!.series[0].id; seriesInfo[catalog!.series[0].id] = DemoData.seriesInfo()
         case "settings": showSettings = true
+        case "search": tab = .movies; searchOpen = true; search[.movies] = "the"
         case "downloads":
             tab = .downloads
             downloads.setDemo(DemoData.downloads(catalog!))
@@ -635,4 +677,21 @@ final class AppModel: ObservableObject {
         default: break
         }
     }
+}
+
+/// Counts as new (banners, badges) when added or changed this recently.
+let bannerNewSecs = 7 * 86400
+
+/// A banner's titles, as indexes into `times` (when each was added or last
+/// changed): the picked one first, then those new this week (newest first),
+/// topped up with the newest when fewer than five are new; ten at most.
+func bannerIndexes(picked: Int?, times: [Int], now: Int = nowSecs()) -> [Int] {
+    var newest = Array(times.indices.sorted { times[$0] > times[$1] }.prefix(10))
+    let fresh = newest.filter { now - times[$0] < bannerNewSecs }.count
+    newest = Array(newest.prefix(max(fresh, 5)))
+    if let p = picked {
+        newest.removeAll { $0 == p }
+        newest.insert(p, at: 0)
+    }
+    return Array(newest.prefix(10))
 }

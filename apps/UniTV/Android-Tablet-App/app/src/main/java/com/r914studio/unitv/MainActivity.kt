@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
         model.enterPip = { enterPip() }
         ContextCompat.registerReceiver(this, pipReceiver, IntentFilter(PIP_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent { AppScreen() }
+        demo(intent)
         // The notification that shows while something plays or downloads in the background.
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -75,6 +76,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        demo(intent)
+    }
+
+    /** adb: am start -n <app>/com.r914studio.unitv.MainActivity --ez demo true [--es screen movies|series|search] */
+    private fun demo(intent: Intent?) {
+        if (intent?.getBooleanExtra("demo", false) == true) model.loadDemo(intent.getStringExtra("screen"))
     }
 
     override fun onDestroy() {

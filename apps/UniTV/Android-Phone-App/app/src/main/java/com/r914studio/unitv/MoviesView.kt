@@ -1,7 +1,7 @@
 package com.r914studio.unitv
 
-// The Movies tab on the phone: a banner for the picked (or newest) movie,
-// picture on top and details under it, Continue watching scrolling
+// The Movies tab on the phone: a sliding banner with the picked movie and
+// those new this week, picture on top and details under it, Continue watching scrolling
 // sideways, then all movies as posters (three a row) with category chips and
 // sorting. Port of the iPhone app's MoviesView.swift.
 
@@ -66,14 +66,14 @@ fun MoviesView() {
     val cat = model.catalog ?: return
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    val hero = model.movieSelected?.let { cat.movie(it) } ?: cat.movies.maxByOrNull { it.added }
     PullToRefreshBox(isRefreshing = model.loading, onRefresh = { model.reload(force = true) }, modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             POSTER_COLUMNS, state = grid, modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp),
         ) {
-            if (!searching && hero != null) item(span = { GridItemSpan(maxLineSpan) }, key = "hero") { MovieHero(hero) }
+            // The picked movie and those new this week; swipe to see the next.
+            if (!searching) item(span = { GridItemSpan(maxLineSpan) }, key = "hero") { MovieBanner() }
             if (!searching) item(span = { GridItemSpan(maxLineSpan) }, key = "continue") { ContinueWatching() }
             item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -108,13 +108,13 @@ fun MoviesView() {
 val POSTER_COLUMNS = GridCells.Adaptive(104.dp)
 
 @Composable
-private fun MovieHero(movie: Movie) {
+fun MovieHero(movie: Movie) {
     val model = App.model
     val info = model.vodInfo(movie.id)
     val progress = model.library.progress[movieKey(movie.id)]?.takeIf { it.resumable }
     val trailer = info?.trailer?.ifEmpty { null } ?: movie.trailer.ifEmpty { null }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Theme.hero)
+        Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Theme.hero)
             .border(1.dp, Theme.line, RoundedCornerShape(16.dp)),
     ) {
         val backdrop = info?.backdrop?.ifEmpty { null }
@@ -125,7 +125,7 @@ private fun MovieHero(movie: Movie) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(70.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Theme.hero))))
             if (nowSecs() - movie.added < NEW_SECS) Badge("New this week", Modifier.padding(10.dp), fill = Theme.accentSoft, color = Theme.accent)
         }
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             T(movie.title, size = 24.sp, weight = FontWeight.Bold, lines = 2)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 for (m in meta(movie, info)) T(m, size = 12.sp, color = Theme.muted, lines = 1)
@@ -136,6 +136,7 @@ private fun MovieHero(movie: Movie) {
             }
             T(info?.plot ?: "Loading details…", size = 14.sp, color = Theme.text.copy(alpha = 0.85f), lines = 3)
             info?.cast?.takeIf { it.isNotEmpty() }?.let { T("With $it", size = 12.sp, color = Theme.muted, lines = 1) }
+            Spacer(Modifier.weight(1f))
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AccentButton(if (progress != null) "Resume" else "Play", Modifier.weight(1f), height = 46.dp) { model.playMovie(movie.id) }
                 if (progress != null) {
@@ -207,6 +208,9 @@ private fun ContinueWatching() {
                                 Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(24.dp))
                             }
                             ProgressLine(p.fraction, Modifier.align(Alignment.BottomCenter), height = 4.dp)
+                            RemoveFromContinueButton(Modifier.align(Alignment.TopEnd)) {
+                                model.library = model.library.copy(progress = model.library.progress - movieKey(id))
+                            }
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {

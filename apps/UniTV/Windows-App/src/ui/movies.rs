@@ -1,6 +1,8 @@
-//! The Movies tab: a hero for the picked (or newest) movie, Continue
-//! watching, then all movies as posters with category chips and sorting.
+//! The Movies tab: a sliding banner with the picked movie and those new this
+//! week, Continue watching, then all movies as posters with category chips
+//! and sorting.
 
+use super::banner::{self, NEW_SECS};
 use super::{child, format_minutes, section_title, GAP};
 use crate::epg::now_secs;
 use crate::icons::Icon;
@@ -17,8 +19,6 @@ pub const POSTER_MIN_W: f32 = 158.0;
 pub const POSTER_GAP: f32 = 16.0;
 pub const POSTER_TEXT: f32 = 52.0;
 const CHIPS_HEIGHT: f32 = 36.0;
-/// Shown as "New this week" when added this recently.
-const NEW_SECS: i64 = 7 * 86400;
 
 enum Do {
     Select(String),
@@ -78,10 +78,23 @@ impl App {
         self.movies.list = ListCache { key, items };
     }
 
+    /// The banner's movies: the picked one, then those new this week.
+    fn refresh_movie_banner(&mut self) {
+        let Some(cat) = &self.catalog else { return };
+        let key = format!("{:?}|{}", self.movies.selected, self.data_gen);
+        if self.movies.banner_list.key == key {
+            return;
+        }
+        let times: Vec<i64> = cat.movies.iter().map(|m| m.added).collect();
+        let picked = self.movies.selected.as_ref().and_then(|id| cat.movie_index.get(id).copied());
+        self.movies.banner_list = ListCache { key, items: banner::banner_items(picked, &times) };
+    }
+
     /// Returns where the video goes when the movie playing is shown in
     /// Continue watching.
     pub(crate) fn movies_page(&mut self, ui: &mut egui::Ui) -> Option<VideoSpot> {
         self.refresh_movie_list();
+        self.refresh_movie_banner();
         let playing = match &self.now {
             Some(NowPlaying { media: Media::Movie { id }, .. }) if self.is_playing() => Some(id.clone()),
             _ => None,
@@ -92,14 +105,12 @@ impl App {
         let searching = !self.search[Tab::Movies as usize].trim().is_empty();
         let items = self.movies.list.items.clone();
 
-        // The hero shows the picked movie, else the newest one.
-        let hero = self
-            .movies
-            .selected
-            .as_ref()
-            .and_then(|id| cat.movie(id))
-            .or_else(|| cat.movies.iter().max_by_key(|m| m.added))
-            .cloned();
+        // The banner: the picked movie and those new this week, one at a time.
+        let pages = self.movies.banner_list.items.clone();
+        if self.movies.banner >= pages.len() {
+            self.movies.banner = 0;
+        }
+        let hero = pages.get(self.movies.banner).map(|&i| cat.movies[i].clone());
         // The movie playing comes first and plays in its tile.
         let mut continuing: Vec<(String, crate::library::Progress)> = Vec::new();
         if let (Some(id), Some(now)) = (&playing, &self.now) {
@@ -140,9 +151,15 @@ impl App {
             if hero_h > 0.0 {
                 let r = Rect::from_min_size(origin + Vec2::new(0.0, 0.0), Vec2::new(w, HERO_HEIGHT));
                 if view.top() < HERO_HEIGHT {
-                    if let Some(t) = self.movie_hero(ui, r, hero.as_ref().unwrap()) {
+                    let id = egui::Id::new("movie_banner");
+                    let mut page = self.movies.banner;
+                    banner::drag(ui, r, id, pages.len(), &mut page);
+                    let (mut hero_ui, hero_rect) = banner::content_ui(ui, r, id);
+                    if let Some(t) = self.movie_hero(&mut hero_ui, hero_rect, hero.as_ref().unwrap()) {
                         todo = Some(t);
                     }
+                    banner::controls(ui, r, id, pages.len(), &mut page);
+                    self.movies.banner = page;
                 }
                 y += hero_h;
             }
@@ -199,7 +216,9 @@ impl App {
 
         match todo {
             Some(Do::Select(id)) => {
+                // The banner turns to the picked movie (it goes first).
                 self.movies.selected = Some(id);
+                self.movies.banner = 0;
                 self.movies.scroll_top = true;
             }
             Some(Do::Play(id, from_start)) => self.play_movie(&id, from_start),
@@ -344,6 +363,8 @@ impl App {
 
     fn continue_tile(&mut self, ui: &mut egui::Ui, rect: Rect, id: &str, prog: &crate::library::Progress) -> Option<Do> {
         let resp = ui.interact(rect, ui.id().with(("cw", id)), Sense::click());
+        // ✕ in the corner takes it out of Continue watching.
+        let remove = super::remove_button(ui, rect, ui.id().with(("cw_remove", id)));
         let p = ui.painter();
         match self.images.get(&prog.image, if prog.image.contains("w1280") { Size::Backdrop } else { Size::Poster }) {
             Some(tex) => theme::image_cover(p, rect, &tex, 10),
@@ -382,6 +403,10 @@ impl App {
                 ui.close_menu();
             }
         });
+        super::paint_remove_button(ui, rect, &remove);
+        if remove.clicked() {
+            return Some(Do::Forget(id.to_string()));
+        }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             return Some(Do::Play(id.to_string(), false));
         }
@@ -508,7 +533,7 @@ pub fn chips_row(ui: &mut egui::Ui, rect: Rect, entries: &[(Filter, String)], cu
 }
 
 /// A horizontal fade from `color` (left) to transparent.
-fn fade_left(p: &egui::Painter, rect: Rect, color: Color32) {
+pub(crate) fn fade_left(p: &egui::Painter, rect: Rect, color: Color32) {
     let mut mesh = egui::Mesh::default();
     let clear = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 0);
     mesh.colored_vertex(rect.left_top(), color);

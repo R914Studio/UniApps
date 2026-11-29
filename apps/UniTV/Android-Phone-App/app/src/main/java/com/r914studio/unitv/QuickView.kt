@@ -163,13 +163,12 @@ private fun QuickRow(index: Int, modifier: Modifier, reorder: ReorderState, at: 
     ) {
         if (playing) Box(Modifier.width(3.dp).fillMaxHeight().background(Theme.accent))
         Row(
-            Modifier.fillMaxSize().padding(start = 14.dp, end = 8.dp),
+            Modifier.fillMaxSize().padding(start = 4.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (editing) {
-                Box(Modifier.size(width = 26.dp, height = ROW_HEIGHT).reorderHandle(reorder, at), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.DragHandle, "Drag to move ${ch.name}", tint = Theme.disabled, modifier = Modifier.size(20.dp))
-                }
+            // The grip: drag it to move the channel (any time, as in the Live tab's categories).
+            Box(Modifier.size(width = 30.dp, height = ROW_HEIGHT).reorderHandle(reorder, at), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.DragHandle, "Drag to move ${ch.name}", tint = Theme.disabled, modifier = Modifier.size(20.dp))
             }
             QuickLogo(ch, LOGO_SIZE)
             T(ch.name, size = 15.sp, weight = FontWeight.SemiBold, lines = 1, modifier = Modifier.weight(1f))
