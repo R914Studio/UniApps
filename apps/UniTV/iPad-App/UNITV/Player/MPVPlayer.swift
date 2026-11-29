@@ -286,9 +286,23 @@ final class PiPDelegate: NSObject, AVPictureInPictureSampleBufferPlaybackDelegat
         completionHandler()
     }
 
+    /// Set when the PiP window goes back into the app; not when it is closed.
+    private var restored = false
+
+    func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
+        restored = false
+    }
+
     func pictureInPictureController(_ c: AVPictureInPictureController,
                                     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
+        restored = true
         completionHandler(true)
+    }
+
+    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
+        // Closed with its ✕ (not taken back into the app): stop what plays.
+        if !restored { MainActor.assumeIsolated { player?.onPiPClosed?() } }
+        restored = false
     }
 }
 
@@ -305,6 +319,8 @@ final class MPVPlayer: ObservableObject {
     /// The picture is being enlarged by AI upscaling right now.
     @Published private(set) var upscaling = false
     var onExit: ((PlayerExit) -> Void)?
+    /// The picture-in-picture window was closed (not taken back into the app).
+    var onPiPClosed: (() -> Void)?
 
     let view = MPVView(frame: CGRect(x: 0, y: 0, width: 16, height: 9))
     private var mpv: OpaquePointer?

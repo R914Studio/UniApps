@@ -40,6 +40,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,7 +74,13 @@ fun SeriesView() {
             }
             val continuing = if (searching) emptyList() else model.library.continueSeries().take(10)
             if (continuing.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "continue") { SeriesContinueWatching(continuing) }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "continue") {
+                    SeriesContinueWatching(continuing) { id ->
+                        // Show the series at the top, with its seasons and episodes.
+                        model.seriesSelected = id
+                        scope.launch { grid.animateScrollToItem(0) }
+                    }
+                }
             }
             item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -144,29 +152,29 @@ private fun SeriesPoster(series: Series, selected: Boolean, select: () -> Unit) 
     }
 }
 
-/** Series with an unfinished episode, to carry on watching. Tap to resume; ✕ takes one out. */
+/** Series with an unfinished episode, to carry on watching. Tap a tile to see the series, ▶ to resume; ✕ takes one out. */
 @Composable
-private fun SeriesContinueWatching(list: List<Triple<String, String, WatchProgress>>) {
+private fun SeriesContinueWatching(list: List<Triple<String, String, WatchProgress>>, show: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(if (PHONE_LAYOUT) 12.dp else 14.dp)) {
         SectionTitle("Continue watching")
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(if (PHONE_LAYOUT) 12.dp else 16.dp)) {
             items(list.size, key = { list[it].first }) { k ->
                 val (series, ep, p) = list[k]
-                SeriesContinueTile(series, ep, p)
+                SeriesContinueTile(series, ep, p, show)
             }
         }
     }
 }
 
 @Composable
-private fun SeriesContinueTile(seriesID: String, episodeID: String, p: WatchProgress) {
+private fun SeriesContinueTile(seriesID: String, episodeID: String, p: WatchProgress, show: (String) -> Unit) {
     val model = App.model
     // Asks for the episodes now, so a tap can play straight away.
     val info = model.seriesInfo(seriesID)
     // Plays the episode once the series' episodes are known; until then the banner shows the series.
     val resume = {
         val ep = info?.episode(episodeID)
-        if (ep != null) model.playEpisode(seriesID, ep) else model.seriesSelected = seriesID
+        if (ep != null) model.playEpisode(seriesID, ep) else show(seriesID)
     }
     val forget = { model.library = model.library.copy(lastEpisode = model.library.lastEpisode - seriesID) }
     Column(Modifier.width(if (PHONE_LAYOUT) 230.dp else 300.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -174,18 +182,23 @@ private fun SeriesContinueTile(seriesID: String, episodeID: String, p: WatchProg
             actions = {
                 listOf(
                     MenuAction("Resume") { resume() },
-                    MenuAction("Details") { model.seriesSelected = seriesID },
+                    MenuAction("Episodes and details") { show(seriesID) },
                     MenuAction("Remove from Continue watching", destructive = true) { forget() },
                 )
             },
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)),
-            onClick = { resume() },
+            onClick = { show(seriesID) },
         ) {
             RemoteImage(p.image, Modifier.fillMaxSize(), if ("w1280" in p.image) PictureSize.Backdrop else PictureSize.Poster) {
                 Box(Modifier.fillMaxSize().background(Theme.placeholder(p.title)))
             }
-            Box(Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(24.dp))
+            // ▶ resumes the episode straight away.
+            Box(
+                Modifier.align(Alignment.Center).size(56.dp).clip(CircleShape).background(Theme.accent).pressable { resume() }
+                    .semantics { contentDescription = "Resume" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.PlayArrow, null, tint = Theme.bg, modifier = Modifier.size(28.dp))
             }
             ProgressLine(p.fraction, Modifier.align(Alignment.BottomCenter), height = 4.dp)
             RemoveFromContinueButton(Modifier.align(Alignment.TopEnd)) { forget() }

@@ -20,7 +20,13 @@ struct SeriesView: View {
                         SeriesBanner().id("top")
                         SeasonsAndEpisodes(series: s)
                     }
-                    if !searching { SeriesContinueWatching() }
+                    if !searching {
+                        SeriesContinueWatching { id in
+                            // Show the series at the top, with its seasons and episodes.
+                            model.seriesSelected = id
+                            withAnimation { proxy.scrollTo("top", anchor: .top) }
+                        }
+                    }
                     HStack {
                         SectionTitle(title: searching ? "Results" : "All series", count: items.count)
                         Spacer()
@@ -314,9 +320,11 @@ struct SeriesPoster: View {
 }
 
 /// Series with an unfinished episode, to carry on watching (hidden when
-/// there are none). Tap to resume; ✕ takes one out.
+/// there are none). Tap one to see the series, ▶ to resume; ✕ takes one out.
 struct SeriesContinueWatching: View {
     @EnvironmentObject var model: AppModel
+    /// Shows a series at the top of the tab, with its episodes.
+    let show: (String) -> Void
 
     var body: some View {
         let list = Array(model.library.continueSeries().prefix(10))
@@ -326,7 +334,7 @@ struct SeriesContinueWatching: View {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: phoneLayout ? 12 : 16) {
                         ForEach(list, id: \.series) { item in
-                            SeriesContinueTile(seriesID: item.series, episodeID: item.episode, progress: item.progress)
+                            SeriesContinueTile(seriesID: item.series, episodeID: item.episode, progress: item.progress, show: show)
                                 .frame(width: phoneLayout ? 230 : 300)
                         }
                     }
@@ -342,19 +350,29 @@ struct SeriesContinueTile: View {
     let seriesID: String
     let episodeID: String
     let progress: WatchProgress
+    let show: (String) -> Void
 
     var body: some View {
-        // Asks for the episodes now, so a tap can play straight away.
+        // Asks for the episodes now, so ▶ can play straight away.
         let info = model.seriesInfo(seriesID)
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
                 RemoteImage(url: progress.image, size: progress.image.contains("w1280") ? .backdrop : .poster) { Theme.placeholder(progress.title) }
-                Image(systemName: "play.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 48, height: 48).background(Circle().fill(.black.opacity(0.85)))
                 ProgressLine(fraction: progress.fraction, height: 4).frame(maxHeight: .infinity, alignment: .bottom)
             }
             .aspectRatio(16 / 9, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+            .onTapGesture { show(seriesID) }
+            // ▶ resumes the episode straight away.
+            .overlay {
+                Button { resume(info) } label: {
+                    Image(systemName: "play.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.bg)
+                        .frame(width: 54, height: 54).background(Circle().fill(Theme.accent))
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("Resume")
+            }
             .overlay(alignment: .topTrailing) {
                 RemoveFromContinueButton { withAnimation { model.library.lastEpisode[seriesID] = nil } }
             }
@@ -365,10 +383,10 @@ struct SeriesContinueTile: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { resume(info) }
+        .onTapGesture { show(seriesID) }
         .contextMenu {
             Button { resume(info) } label: { Label("Resume", systemImage: "play.fill") }
-            Button { model.seriesSelected = seriesID } label: { Label("Details", systemImage: "info.circle") }
+            Button { show(seriesID) } label: { Label("Episodes and details", systemImage: "info.circle") }
             Button(role: .destructive) { model.library.lastEpisode[seriesID] = nil } label: {
                 Label("Remove from Continue watching", systemImage: "xmark")
             }
@@ -381,7 +399,7 @@ struct SeriesContinueTile: View {
         if let ep = info?.episode(episodeID) {
             model.playEpisode(series: seriesID, ep)
         } else {
-            model.seriesSelected = seriesID
+            show(seriesID)
         }
     }
 }

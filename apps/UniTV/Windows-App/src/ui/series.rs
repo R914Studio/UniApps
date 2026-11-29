@@ -261,12 +261,18 @@ impl App {
     }
 
     /// A Continue watching tile: the series' picture, "Show · S1 E3", time
-    /// left, progress and ✕. Click to carry on watching.
+    /// left, progress and ✕. Click it to see the series (banner, seasons and
+    /// episodes); ▶ carries on watching.
     fn series_continue_tile(&mut self, ui: &mut egui::Ui, rect: Rect, series: &str, ep: &str, prog: &crate::library::Progress) -> Option<Do> {
         // Asks for the episodes now, so a click can play straight away.
         let _ = self.series_info.get(&series.to_string());
         let resp = ui.interact(rect, ui.id().with(("scw", series)), Sense::click());
         let remove = super::remove_button(ui, rect, ui.id().with(("scw_remove", series)));
+        let play_rect = Rect::from_center_size(rect.center(), Vec2::splat(52.0));
+        let play = ui
+            .interact(play_rect, ui.id().with(("scw_play", series)), Sense::click())
+            .on_hover_text("Resume")
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         let tex = self.images.get(&prog.image, if prog.image.contains("w1280") { Size::Backdrop } else { Size::Poster });
         let p = ui.painter();
         match tex {
@@ -278,8 +284,9 @@ impl App {
         if resp.hovered() {
             p.rect_stroke(rect, 10, Stroke::new(2.0_f32, theme::ACCENT), StrokeKind::Inside);
         }
-        p.circle_filled(rect.center(), 22.0, Color32::from_black_alpha(220));
-        icons::paint(p, Rect::from_center_size(rect.center() + Vec2::new(1.5, 0.0), Vec2::splat(14.0)), Icon::Play, Color32::WHITE);
+        let fill = if play.hovered() { theme::ACCENT_HOVER } else { theme::ACCENT };
+        p.circle_filled(rect.center(), 25.0, fill);
+        icons::paint(p, Rect::from_center_size(rect.center() + Vec2::new(1.5, 0.0), Vec2::splat(15.0)), Icon::Play, theme::BG);
         let bar = Rect::from_min_size(pos2(rect.left(), rect.bottom() - 4.0), Vec2::new(rect.width(), 4.0));
         theme::progress_bar(p, bar, prog.fraction());
         let left = format!("{} left", format_minutes(prog.dur - prog.pos));
@@ -294,7 +301,7 @@ impl App {
                 todo = Some(Do::Continue(series.to_string(), ep.to_string()));
                 ui.close_menu();
             }
-            if ui.button("Details").clicked() {
+            if ui.button("Episodes and details").clicked() {
                 todo = Some(Do::Select(series.to_string()));
                 ui.close_menu();
             }
@@ -306,8 +313,11 @@ impl App {
         if remove.clicked() {
             return Some(Do::Forget(series.to_string()));
         }
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if play.clicked() {
             return Some(Do::Continue(series.to_string(), ep.to_string()));
+        }
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            return Some(Do::Select(series.to_string()));
         }
         todo
     }

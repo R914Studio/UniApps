@@ -141,7 +141,8 @@ final class AppModel: ObservableObject {
     @Published var movieSort = VodSort.added
     /// The movie picked from the posters; it goes first in the banner.
     @Published var movieSelected: String? {
-        didSet { if movieSelected != oldValue { movieBanner = 0 } }
+        // Picking (or playing) a movie always turns the banner back to it, even if it was already picked.
+        didSet { movieBanner = 0 }
     }
     /// The page each banner shows (Movies, Series).
     @Published var movieBanner = 0
@@ -154,11 +155,10 @@ final class AppModel: ObservableObject {
     @Published var seriesSort = VodSort.added
     /// The series picked from the posters; it goes first in the banner.
     @Published var seriesSelected: String? {
+        // Picking (or playing) a series always turns the banner back to it, even if it was already picked.
         didSet {
-            if seriesSelected != oldValue {
-                seriesBanner = 0
-                seriesSeason = nil
-            }
+            if seriesSelected != oldValue { seriesSeason = nil }
+            if seriesBanner != 0 { seriesBanner = 0 }
         }
     }
     @Published var seriesSeason: Int?
@@ -181,6 +181,8 @@ final class AppModel: ObservableObject {
 
     init() {
         player.onExit = { [weak self] exit in self?.playerExited(exit) }
+        // Closing the picture-in-picture window (its ✕) stops the video and its sound.
+        player.onPiPClosed = { [weak self] in self?.stop() }
         player.setPicture(settings.picture)
         progressTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.noteProgress(save: false) }
@@ -476,6 +478,10 @@ final class AppModel: ObservableObject {
         guard let s = catalog?.series(series) else { return }
         var start = 0.0
         if !fromStart, let p = library.progress[episodeKey(ep.id)], p.resumable { start = p.pos - 5 }
+        // The Series banner follows whatever series plays (as Movies does).
+        let keepSeason = seriesSeason
+        seriesSelected = series
+        if seriesSeason == nil { seriesSeason = keepSeason ?? ep.season }
         play(NowPlaying(media: .episode(series: series, id: ep.id), title: "\(s.title) · S\(ep.season) E\(ep.num)",
                         subtitle: ep.title, url: downloads.localURL(episodeKey(ep.id))?.path ?? creds.episodeURL(ep.id, ext: ep.ext),
                         image: s.backdrop.isEmpty ? s.cover : s.backdrop, startSecs: start))

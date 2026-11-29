@@ -713,6 +713,9 @@ impl App {
             preview: false,
             start_secs,
         };
+        // The Movies banner follows whatever movie plays.
+        self.movies.selected = Some(id.to_string());
+        self.movies.banner = 0;
         self.play(np);
         self.player_view = self.now.is_some();
     }
@@ -725,6 +728,12 @@ impl App {
             _ => 0.0,
         };
         let image = if s.backdrop.is_empty() { s.cover.clone() } else { s.backdrop.clone() };
+        // The Series banner follows whatever series plays (as Movies does).
+        if self.series.selected.as_deref() != Some(series_id) {
+            self.series.season = None;
+        }
+        self.series.selected = Some(series_id.to_string());
+        self.series.banner = 0;
         let np = NowPlaying {
             media: Media::Episode { series: series_id.to_string(), id: ep.id.clone() },
             title: format!("{} · S{} E{}", s.title, ep.season, ep.num),

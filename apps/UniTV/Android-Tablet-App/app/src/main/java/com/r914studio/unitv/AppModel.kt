@@ -152,7 +152,8 @@ class AppModel(private val context: Context) {
     var movieSelected: String?
         get() = movieSelectedState
         set(v) {
-            if (v != movieSelectedState) movieBanner = 0
+            // Picking (or playing) a movie always turns the banner back to it, even if it was already picked.
+            movieBanner = 0
             movieSelectedState = v
         }
     /** The page each banner shows (Movies, Series). */
@@ -173,10 +174,9 @@ class AppModel(private val context: Context) {
     var seriesSelected: String?
         get() = seriesSelectedState
         set(v) {
-            if (v != seriesSelectedState) {
-                seriesBanner = 0
-                seriesSeason = null
-            }
+            // Picking (or playing) a series always turns the banner back to it, even if it was already picked.
+            if (v != seriesSelectedState) seriesSeason = null
+            seriesBannerState = 0
             seriesSelectedState = v
         }
     var seriesSeason by mutableStateOf<Int?>(null)
@@ -539,6 +539,8 @@ class AppModel(private val context: Context) {
         val s = catalog?.series(series) ?: return
         var start = 0.0
         if (!fromStart) library.progress[episodeKey(ep.id)]?.let { if (it.resumable) start = it.pos - 5 }
+        // The Series banner follows whatever series plays (as Movies does).
+        seriesSelected = series
         play(
             NowPlaying(
                 Media.Episode(series, ep.id), "${s.title} · S${ep.season} E${ep.num}", ep.title,

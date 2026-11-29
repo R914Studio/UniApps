@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 
@@ -140,6 +141,29 @@ class MainActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         model.inPip = isInPictureInPictureMode
         model.pictureOpen = false
+        // Leaving picture-in-picture: back to the app (it resumes), or closed
+        // with its ✕ / dragged away (it stops; see onStop).
+        leftPip = !isInPictureInPictureMode
+        if (leftPip && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) closeFromPip()
+    }
+
+    /** Picture-in-picture just ended; if the app stops rather than resumes, it was closed. */
+    private var leftPip = false
+
+    override fun onResume() {
+        super.onResume()
+        leftPip = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (leftPip) closeFromPip()
+    }
+
+    /** Closing the picture-in-picture window stops the video (and its sound). */
+    private fun closeFromPip() {
+        leftPip = false
+        model.stop()
     }
 
     companion object {
