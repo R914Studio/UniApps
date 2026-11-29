@@ -63,6 +63,7 @@ struct SeriesView: View {
 
 /// What Resume plays: the last episode if unfinished, else the one after
 /// it, else the first. With its label ("Resume S1 · E3").
+@MainActor
 func resumeTarget(_ model: AppModel, _ series: Series, _ info: SeriesInfo) -> (Episode, String)? {
     let last = model.library.lastEpisode[series.id].flatMap { info.episode($0) }
     var pick: (Episode, String)?
