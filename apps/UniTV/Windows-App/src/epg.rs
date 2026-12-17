@@ -237,3 +237,9 @@ mod tests {
         assert_eq!(list[1].title, "News & more");
     }
 }
+
+/// For tests: a guide read from an XMLTV file.
+#[cfg(test)]
+pub(crate) fn parse_file(path: &std::path::Path) -> Guide {
+    parse(&std::fs::read(path).unwrap_or_default(), now_secs()).unwrap_or_default()
+}

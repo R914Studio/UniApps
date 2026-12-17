@@ -287,6 +287,13 @@ impl App {
                     self.enter_pip(ctx);
                 }
             }
+            // CC: the stream's captions on / off (they're often broken, so off by default).
+            let cc_kind = if self.cfg.captions { Kind::Soft } else { Kind::Ghost };
+            let cc = theme::button(ui, cc_kind, None, "CC", None, 44.0, true);
+            let cc_tip = if self.cfg.captions { "Captions on: click to hide them (C)" } else { "Captions off: click to show them (C)" };
+            if cc.on_hover_text(cc_tip).clicked() {
+                self.toggle_captions();
+            }
             let pic = theme::button(ui, Kind::Ghost, Some(Icon::Contrast), "", None, 44.0, true);
             if pic.clone().on_hover_text("Picture: AI upscaling, sharpness, brightness…").clicked() {
                 ui.memory_mut(|m| m.toggle_popup(picture_popup()));

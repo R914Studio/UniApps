@@ -77,6 +77,9 @@ pub struct Config {
     pub stream_format: String,
     pub volume: f32,
     pub muted: bool,
+    /// Show the captions (subtitles) a stream carries. Off by default: many
+    /// channels send broken closed captions.
+    pub captions: bool,
     /// Minutes of the current channel kept on disk for rewinding (0 = off).
     pub timeshift_minutes: u32,
     /// Keep the picture-in-picture window above other windows.
@@ -105,6 +108,7 @@ impl Default for Config {
             stream_format: "ts".into(),
             volume: 80.0,
             muted: false,
+            captions: false,
             timeshift_minutes: MAX_TIMESHIFT_MINUTES,
             pip_on_top: true,
             pip_place: None,

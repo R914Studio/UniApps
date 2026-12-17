@@ -1,6 +1,7 @@
 //! The five tabs and the player, drawn into the main window.
 
 pub mod downloads;
+pub mod events;
 pub mod banner;
 pub mod guide;
 pub mod live;
@@ -40,6 +41,10 @@ impl App {
                     Tab::Live => self.live_page(ui, ctx),
                     Tab::Movies => self.movies_page(ui),
                     Tab::Series => self.series_page(ui),
+                    Tab::Events => {
+                        self.events_page(ui);
+                        None
+                    }
                     Tab::Downloads => {
                         self.downloads_page(ui);
                         None

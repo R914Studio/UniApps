@@ -60,6 +60,8 @@ pub struct Timeline {
 pub struct PlayOpts {
     pub volume: f32,
     pub muted: bool,
+    /// Show the stream's captions.
+    pub captions: bool,
     /// Live: minutes kept on disk for rewinding (0 = off).
     pub timeshift_minutes: u32,
     /// A movie, episode or catch-up recording: it has a length and can be
@@ -264,7 +266,7 @@ impl Player {
 
     pub fn play(&mut self, url: &str, title: &str, opts: PlayOpts) -> Result<(), String> {
         self.stop();
-        let PlayOpts { volume, muted, timeshift_minutes, vod, start_secs, picture, target_height } = opts;
+        let PlayOpts { volume, muted, captions, timeshift_minutes, vod, start_secs, picture, target_height } = opts;
         let relay = (!vod && can_relay(url)).then(|| Relay::start(url).ok()).flatten();
         let url = relay.as_ref().map_or(url.to_string(), Relay::url);
         // The relay stays silent through outages, so mpv must wait for it (0 = no
@@ -288,6 +290,7 @@ impl Player {
             .arg(format!("--network-timeout={network_timeout}"))
             .arg(format!("--volume={}", volume.round()))
             .arg(format!("--mute={}", if muted { "yes" } else { "no" }))
+            .arg(format!("--sub-visibility={}", if captions { "yes" } else { "no" }))
             .arg(format!("--input-ipc-server={}", self.ipc_path))
             .arg(format!("--force-media-title={title}"));
         // mpv's log file is always at debug level (tens of thousands of lines
@@ -529,6 +532,11 @@ impl Player {
             r#"{{"command":["set_property","volume",{}]}}"#,
             volume.round()
         ));
+    }
+
+    /// Shows or hides the stream's captions (subtitles).
+    pub fn set_captions(&self, on: bool) {
+        self.send(&format!(r#"{{"command":["set_property","sub-visibility",{on}]}}"#));
     }
 
     pub fn set_muted(&self, muted: bool) {

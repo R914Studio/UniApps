@@ -3,6 +3,7 @@
 mod config;
 mod downloads;
 mod epg;
+mod events;
 mod icons;
 mod images;
 mod library;
@@ -84,11 +85,13 @@ enum Tab {
     Live,
     Movies,
     Series,
+    /// Sport and live programmes from the TV guide (events.rs).
+    Events,
     Downloads,
 }
 
 impl Tab {
-    const ALL: [Tab; 5] = [Tab::Quick, Tab::Live, Tab::Movies, Tab::Series, Tab::Downloads];
+    const ALL: [Tab; 6] = [Tab::Quick, Tab::Live, Tab::Movies, Tab::Series, Tab::Events, Tab::Downloads];
 
     fn label(self) -> &'static str {
         match self {
@@ -96,6 +99,7 @@ impl Tab {
             Tab::Live => "Live",
             Tab::Movies => "Movies",
             Tab::Series => "Series",
+            Tab::Events => "Live Events",
             Tab::Downloads => "Downloads",
         }
     }
@@ -106,6 +110,7 @@ impl Tab {
             Tab::Live => Icon::Broadcast,
             Tab::Movies => Icon::Film,
             Tab::Series => Icon::Stack,
+            Tab::Events => Icon::Trophy,
             Tab::Downloads => Icon::Download,
         }
     }
@@ -327,11 +332,15 @@ struct App {
     /// The big player over the current tab (Live, Movies, Series).
     player_view: bool,
     /// Search text of each tab.
-    search: [String; 5],
+    search: [String; 6],
     /// The search bar is open (under the header's top row).
     search_open: bool,
     /// Put the keyboard in the search bar on the next frame.
     search_focus: bool,
+    /// Live events from the guide: found once (when the app opens), then kept.
+    events: Option<Vec<events::LiveEvent>>,
+    /// The Live Events tab shows only this kind.
+    events_filter: Option<events::Kind>,
     /// Movies and episodes saved on the PC.
     downloads: downloads::Downloads,
     /// Downloads are held back because something plays online.
@@ -406,6 +415,8 @@ impl App {
             player_view: false,
             search: Default::default(),
             search_open: false,
+            events: None,
+            events_filter: None,
             search_focus: false,
             downloads: downloads::Downloads::new(&cc.egui_ctx),
             downloads_held: false,
@@ -518,6 +529,9 @@ impl App {
         }
         self.search = Default::default();
         self.search_open = false;
+        // The new account's events are found once its lists and guide are in.
+        self.events = None;
+        self.events_filter = None;
         self.data_gen += 1;
     }
 
@@ -615,6 +629,7 @@ impl App {
         let opts = PlayOpts {
             volume: self.cfg.volume,
             muted: self.cfg.muted,
+            captions: self.cfg.captions,
             timeshift_minutes: self.cfg.timeshift_minutes,
             vod: np.media.is_vod(),
             start_secs: np.start_secs,
@@ -1174,6 +1189,7 @@ impl App {
             (Tab::Live, None) => "Search channels".into(),
             (Tab::Movies, None) => "Search movies".into(),
             (Tab::Series, None) => "Search series".into(),
+            (Tab::Events, _) => "Search live events".into(),
             (Tab::Downloads, _) => "Search downloads".into(),
         };
         // A child Ui, so the field doesn't move the header's layout cursor.
@@ -1266,6 +1282,9 @@ impl App {
         if k(egui::Key::M) {
             self.toggle_mute();
         }
+        if k(egui::Key::C) {
+            self.toggle_captions();
+        }
         if k(egui::Key::N) || k(egui::Key::B) {
             self.switch_channel(if k(egui::Key::N) { 1 } else { -1 });
             return;
@@ -1318,6 +1337,15 @@ impl App {
 
     fn is_vod(&self) -> bool {
         self.player.as_ref().is_some_and(Player::is_vod)
+    }
+
+    /// Captions on / off (the CC button, or C).
+    fn toggle_captions(&mut self) {
+        self.cfg.captions = !self.cfg.captions;
+        if let Some(p) = &self.player {
+            p.set_captions(self.cfg.captions);
+        }
+        self.save_config();
     }
 
     fn toggle_mute(&mut self) {

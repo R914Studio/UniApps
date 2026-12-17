@@ -62,6 +62,8 @@ pub enum Icon {
     Check,
     /// A cross: cancel.
     Close,
+    /// A cup on a stand: the Live Events tab.
+    Trophy,
 }
 
 /// A frameless button showing `icon`; highlights on hover like other buttons.
@@ -330,6 +332,18 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Close => {
             painter.line_segment([p(-5.0, -5.0), p(5.0, 5.0)], thin);
             painter.line_segment([p(5.0, -5.0), p(-5.0, 5.0)], thin);
+        }
+        Icon::Trophy => {
+            // The cup, its handles, the stem and the base.
+            let cup = vec![p(-5.0, -7.0), p(5.0, -7.0), p(4.5, -2.0), p(2.5, 0.5), p(-2.5, 0.5), p(-4.5, -2.0), p(-5.0, -7.0)];
+            painter.add(Shape::line(cup, thin));
+            painter.add(Shape::line(vec![p(-5.0, -5.5), p(-7.5, -5.5), p(-7.0, -2.5), p(-4.5, -1.5)], thin));
+            painter.add(Shape::line(vec![p(5.0, -5.5), p(7.5, -5.5), p(7.0, -2.5), p(4.5, -1.5)], thin));
+            painter.line_segment([p(0.0, 0.5), p(0.0, 4.0)], thin);
+            painter.line_segment([p(-2.5, 4.0), p(2.5, 4.0)], thin);
+            painter.line_segment([p(-4.0, 7.0), p(4.0, 7.0)], thin);
+            painter.line_segment([p(-2.5, 4.0), p(-3.5, 7.0)], thin);
+            painter.line_segment([p(2.5, 4.0), p(3.5, 7.0)], thin);
         }
     }
 }

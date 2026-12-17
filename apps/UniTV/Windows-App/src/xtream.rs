@@ -772,3 +772,20 @@ mod tests {
         assert_eq!(group(999), "999");
     }
 }
+
+/// For tests: the live channels of an account's cached lists in `dir`.
+#[cfg(test)]
+pub(crate) fn live_from_cache(dir: &std::path::Path) -> Catalog {
+    let read = |name: &str| -> Vec<Value> {
+        let text = std::fs::read_to_string(dir.join(format!("{name}.json"))).unwrap_or_default();
+        serde_json::from_str::<Value>(&text).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default()
+    };
+    let mut cat = Catalog {
+        live_categories: parse_categories(&read("get_live_categories")),
+        live: read("get_live_streams").iter().filter_map(parse_live).collect(),
+        ..Default::default()
+    };
+    cat.live.sort_by_key(|s| s.num);
+    cat.live_index = cat.live.iter().enumerate().map(|(i, s)| (s.id.clone(), i)).collect();
+    cat
+}
