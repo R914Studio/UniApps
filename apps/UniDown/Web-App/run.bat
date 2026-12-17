@@ -7,7 +7,7 @@ if not exist .venv (
   .venv\Scripts\pip install -r requirements.txt || goto :err
 )
 echo Updating extractors (platforms change often)...
-.venv\Scripts\pip install -q --upgrade yt-dlp gallery-dl
+.venv\Scripts\pip install -q --upgrade "yt-dlp[curl-cffi]" gallery-dl
 echo.
 echo  UNIDOWN running at http://localhost:8001
 echo.

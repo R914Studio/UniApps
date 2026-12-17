@@ -548,12 +548,30 @@ def strategy_fxtwitter(url: str, platform: str) -> Result | None:
 # --------------------------------------------------------------------------- #
 # Strategy: Snapchat (__NEXT_DATA__ on public story / spotlight pages)
 # --------------------------------------------------------------------------- #
-def strategy_snapchat(url: str, platform: str) -> Result | None:
+def _snapchat_page(url: str) -> tuple[int, str, str]:
+    """Fetch a Snapchat page as (status, final URL, HTML). Snapchat answers 403 to
+    Spotlight and profile pages unless the TLS handshake looks like a real browser,
+    so use curl_cffi's Chrome impersonation when it is installed."""
+    try:
+        from curl_cffi import requests as cffi_requests
+    except ImportError:
+        cffi_requests = None
+    if cffi_requests is not None:
+        try:
+            r = cffi_requests.get(url, impersonate="chrome", timeout=20, allow_redirects=True)
+            if r.status_code != 403:
+                return r.status_code, str(r.url), r.text
+        except Exception as exc:  # noqa: BLE001 - fall back to httpx
+            log.info("curl_cffi fetch failed for %s: %s", url, exc)
     with _client() as c:
         r = c.get(url)
-    if r.status_code != 200:
+    return r.status_code, str(r.url), r.text
+
+
+def strategy_snapchat(url: str, platform: str) -> Result | None:
+    status, final_url, page = _snapchat_page(url)
+    if status != 200 or detect_platform(final_url) != "snapchat":
         return None
-    page = r.text
     media: list[Media] = []
     seen: set[str] = set()
     headers = {"User-Agent": BROWSER_UA}
@@ -615,7 +633,7 @@ def strategy_snapchat(url: str, platform: str) -> Result | None:
 
     if not media:
         return None
-    sid = re.search(r"/(?:spotlight/|highlight/|add/|@)([^/?#]+)", str(r.url))
+    sid = re.search(r"/(?:spotlight|highlight|add)/([^/?#]+)", final_url) or re.search(r"/@([^/?#]+)", final_url)
     title = _og(page, "og:title") or "Snapchat"
     return Result(platform, _clean_title(title), None, media, id=sid.group(1)[:24] if sid else "snap")
 
