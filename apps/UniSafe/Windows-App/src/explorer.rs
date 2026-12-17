@@ -9,6 +9,7 @@ use crate::icons::{self, Icon};
 use crate::theme::{self, Look};
 use crate::transfer::{self, Job};
 use crate::drive::Drive;
+use crate::video::{self, VIDEO_EXTS};
 use crate::{clipboard, text, GB};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use std::collections::{BTreeSet, HashMap};
@@ -23,7 +24,7 @@ const TILE: f32 = 150.0;
 const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp"];
 const MAX_THUMB_SOURCE: u64 = 60 << 20;
 
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Clone, Copy, Debug)]
 enum View {
     List,
     Grid,
@@ -69,7 +70,9 @@ pub struct Explorer {
     dialog: Option<Dialog>,
     job: Option<(Job, After)>,
     thumbs: HashMap<Id, Option<egui::TextureHandle>>,
-    thumb_tx: Sender<Id>,
+    /// Asks for a thumbnail: images are read from the safe, videos from
+    /// their path on the safe's drive.
+    thumb_tx: Sender<(Id, Option<PathBuf>)>,
     thumb_rx: Receiver<(Id, Option<egui::ColorImage>)>,
     stop: Arc<AtomicBool>,
     /// Locking: `Some(done)` once closing has started.
@@ -125,13 +128,17 @@ impl Explorer {
             });
         }
         // Thumbnails: decrypted and decoded in memory only, never written anywhere.
-        let (thumb_tx, rx) = channel::<Id>();
+        let (thumb_tx, rx) = channel::<(Id, Option<PathBuf>)>();
         let (tx, thumb_rx) = channel();
         {
             let (fs, ctx) = (fs.clone(), ctx.clone());
             std::thread::spawn(move || {
-                while let Ok(id) = rx.recv() {
-                    let image = thumbnail(&fs, id);
+                let mut video_ready = None;
+                while let Ok((id, path)) = rx.recv() {
+                    let image = match path {
+                        Some(path) => (*video_ready.get_or_insert_with(video::init)).then(|| video::frame(&path, 320)).flatten(),
+                        None => thumbnail(&fs, id),
+                    };
                     if tx.send((id, image)).is_err() {
                         return;
                     }
@@ -934,12 +941,22 @@ impl Explorer {
                         p.rect(rect, 10, fill, Stroke::new(1.5_f32, line), StrokeKind::Inside);
                         let pic = Rect::from_min_size(rect.min + vec2(8.0, 8.0), Vec2::splat(TILE - 16.0));
                         let is_image = !e.dir && e.size <= MAX_THUMB_SOURCE && IMAGE_EXTS.contains(&ext(&e.name).as_str());
+                        let is_video = !e.dir && e.size > 0 && VIDEO_EXTS.contains(&ext(&e.name).as_str());
                         match self.thumbs.get(&e.id) {
-                            Some(Some(tex)) => theme::image_cover(&p, pic, tex, egui::CornerRadius::same(6)),
+                            Some(Some(tex)) => {
+                                theme::image_cover(&p, pic, tex, egui::CornerRadius::same(6));
+                                if is_video {
+                                    play_badge(&p, pic);
+                                }
+                            }
                             Some(None) | None => {
-                                if is_image && !self.thumbs.contains_key(&e.id) {
-                                    self.thumbs.insert(e.id, None);
-                                    let _ = self.thumb_tx.send(e.id);
+                                if !self.thumbs.contains_key(&e.id) {
+                                    // Videos are read through the drive; without one they keep the icon.
+                                    let request = if is_image { Some(None) } else if is_video { self.drive_path(e.id).map(Some) } else { None };
+                                    if let Some(path) = request {
+                                        self.thumbs.insert(e.id, None);
+                                        let _ = self.thumb_tx.send((e.id, path));
+                                    }
                                 }
                                 let color = if e.dir { theme::GOLD } else { theme::MUTED };
                                 icons::paint(&p, Rect::from_center_size(pic.center(), Vec2::splat(48.0)), kind_icon(e), color);
@@ -1242,6 +1259,18 @@ fn thumbnail(fs: &Arc<Mutex<Fs>>, id: Id) -> Option<egui::ColorImage> {
     Some(egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()))
 }
 
+/// A round play button in the middle of a video's thumbnail.
+fn play_badge(p: &egui::Painter, pic: Rect) {
+    let c = pic.center();
+    p.circle_filled(c, 17.0, Color32::from_black_alpha(150));
+    let r = 7.5;
+    p.add(egui::Shape::convex_polygon(
+        vec![pos2(c.x - r * 0.6, c.y - r), pos2(c.x + r, c.y), pos2(c.x - r * 0.6, c.y + r)],
+        Color32::WHITE,
+        Stroke::NONE,
+    ));
+}
+
 fn ext(name: &str) -> String {
     name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default()
 }
@@ -1489,5 +1518,31 @@ mod ui_tests {
         assert_eq!(h.selected(), ["a.txt"]);
         h.key(Key::Space, CTRL);
         assert_eq!(h.selected(), ["a.txt", "c.txt"]);
+    }
+
+    /// Right-clicks a point and reports whether a menu is open afterwards.
+    fn right_click_opens_menu(h: &mut Harness, pos: egui::Pos2) -> bool {
+        let button = |pressed| Event::PointerButton { pos, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+        h.time += 1.0;
+        h.frame(vec![Event::PointerMoved(pos)], Modifiers::NONE);
+        h.frame(vec![button(true)], Modifiers::NONE);
+        h.frame(vec![button(false)], Modifiers::NONE);
+        h.frame(vec![], Modifiers::NONE);
+        h.ctx.memory(|m| m.layer_ids().any(|l| l.order == egui::Order::Foreground && m.areas().is_visible(&l)))
+    }
+
+    #[test]
+    fn right_click_on_empty_space_opens_the_menu() {
+        for view in [View::List, View::Grid] {
+            let mut h = Harness::new(&FILES);
+            h.ex.view = view;
+            h.frame(vec![], Modifiers::NONE);
+            h.frame(vec![], Modifiers::NONE);
+            assert!(right_click_opens_menu(&mut h, pos2(700.0, 500.0)), "{view:?}: no menu on empty space");
+        }
+        let mut h = Harness::new(&[]);
+        assert!(right_click_opens_menu(&mut h, pos2(480.0, 400.0)), "empty folder: no menu");
+        let mut h = Harness::new(&FILES);
+        assert!(!right_click_opens_menu(&mut h, pos2(900.0, 25.0)), "probe sees a menu where there is none");
     }
 }

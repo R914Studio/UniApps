@@ -19,6 +19,7 @@ mod text;
 mod theme;
 mod transfer;
 mod vault;
+mod video;
 
 pub const GB: u64 = 1024 * 1024 * 1024;
 
